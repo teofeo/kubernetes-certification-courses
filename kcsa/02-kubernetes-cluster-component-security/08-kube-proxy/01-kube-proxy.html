@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sécuriser kube-proxy · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/08-kube-proxy/01-kube-proxy"></script>
+</head>
+<body>
+<main class="content">
+<h1>Sécuriser kube-proxy</h1>
+<p class="lead">kube-proxy programme les règles réseau (iptables, IPVS ou nftables) qui font fonctionner les Services sur chaque node. Il tourne avec des privilèges réseau élevés et possède un kubeconfig : deux points à protéger.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>kube-bench : « Le fichier kubeconfig de kube-proxy a les permissions 644 ». Jade : « C'est grave ? » Inès : « Tout utilisateur du node peut lire les identifiants de kube-proxy. Et un NodePort oublié, ouvert sur tous les nodes, c'est une autre porte. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : peu de droits, peu d'exposition</span>
+<ul>
+<li><strong>kube-proxy</strong> tourne en général en <strong>DaemonSet</strong> avec <code>hostNetwork</code> et la capability <code>NET_ADMIN</code> (ou privileged) : c'est un composant système, dans <code>kube-system</code>, à ne pas imiter.</li>
+<li>Son <strong>kubeconfig</strong> doit être en permissions restrictives (600) et appartenir à root. Ses droits RBAC (<code>system:node-proxier</code>) se limitent à lire Services, EndpointSlices et nodes.</li>
+<li><strong>Ports</strong> : métriques sur 10249 et santé sur 10256 ; les lier à localhost ou les filtrer.</li>
+<li><strong>NodePort</strong> : ouvre un port sur <strong>tous</strong> les nodes ; à éviter pour les services internes, et à filtrer au pare-feu.</li>
+<li>Certains CNI (Cilium en mode eBPF) peuvent <strong>remplacer</strong> kube-proxy.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="kube-proxy lit l'API et programme les règles du node">
+  <rect class="cp" x="10" y="70" width="140" height="56" rx="10"/><text class="t tb" x="80" y="94">API server</text><text class="t ts" x="80" y="112">Services, Endpoints</text>
+  <rect class="nd" x="220" y="40" width="200" height="120" rx="12"/><text class="t tb" x="320" y="64">kube-proxy</text><text class="t ts" x="320" y="86">kubeconfig 600</text><text class="t ts" x="320" y="104">RBAC : lecture seule</text><text class="t ts" x="320" y="122">10249 · 10256 → localhost</text><text class="t ts" x="320" y="140">NET_ADMIN</text>
+  <rect class="b" x="490" y="40" width="180" height="56" rx="10"/><text class="t tb" x="580" y="64">iptables / IPVS</text><text class="t ts" x="580" y="82">nftables</text>
+  <rect class="rd" x="490" y="110" width="180" height="56" rx="10"/><text class="t tb" x="580" y="134">NodePort 30000+</text><text class="t ts" x="580" y="152">ouvert sur tous les nodes</text>
+  <path class="ln" d="M150,98 H216"/><path class="ln" d="M420,70 H486"/><path class="ln" d="M420,135 H486"/>
+</svg>
+<figcaption>kube-proxy ne fait que lire l'API ; c'est ce qu'il programme sur le node qui ouvre l'accès.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ stat -c "%a %U %n" /var/lib/kube-proxy/kubeconfig.conf
+600 root /var/lib/kube-proxy/kubeconfig.conf        # ✅ lisible seulement par root
+
+$ kubectl get svc -A --field-selector spec.type=NodePort   # inventaire des ports ouverts sur tous les nodes
+NAMESPACE    NAME        TYPE       PORT(S)
+cloudpizza   admin-ui    NodePort   80:31080/TCP     # ⚠️ interface d'admin exposée sur chaque node
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>kube-proxy <strong>ne filtre pas</strong> le trafic selon des politiques : ce sont les NetworkPolicies, appliquées par le CNI.</li>
+<li>Un Service <strong>NodePort</strong> est joignable sur l'IP de <strong>chaque</strong> node, même ceux qui n'hébergent pas le Pod.</li>
+<li>Les fichiers de configuration et kubeconfig des composants : permissions <strong>600</strong> (ou plus strictes), propriétaire <strong>root</strong> (recommandation CIS).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>kubeconfig de kube-proxy protégé (600, root) ; RBAC en lecture seule.</li>
+<li>Ports de métriques et de santé non exposés.</li>
+<li>Limiter les NodePorts ; préférer ClusterIP + Ingress/Gateway.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 kube-proxy et les types de Services</span> (KCNA Networking). La page suivante regarde le réseau des Pods lui-même, géré par le CNI.</p></div>
+</main>
+</body>
+</html>

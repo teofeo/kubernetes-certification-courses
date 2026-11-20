@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Choisir la bonne ressource · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/02-workload-resources/01-choisir-la-bonne-ressource"></script>
+</head>
+<body>
+<main class="content">
+<h1>Choisir la bonne ressource</h1>
+<p class="lead">Un Pod seul ne se répare pas. Pour chaque besoin, il existe un contrôleur : à toi de choisir le bon, en trois questions.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Nora liste ce dont <code>fidelite</code> a besoin : l'API qui répond aux clients, une tâche qui expire les points chaque nuit, une migration de base unique pour la version 2, un agent de collecte des métriques sur chaque node, et (peut-être un jour) une base dédiée. « Ça fait cinq choses différentes. Un Deployment pour tout ? » Malik : « Non. Cinq besoins, cinq ressources. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois questions</span>
+<ol>
+<li><strong>Le travail se termine-t-il ?</strong> Oui → <strong>Job</strong> (une fois) ou <strong>CronJob</strong> (selon un horaire).</li>
+<li><strong>Faut-il exactement un Pod par node ?</strong> Oui → <strong>DaemonSet</strong> (agents de logs, de métriques, de réseau).</li>
+<li><strong>Chaque Pod a-t-il une identité et des données propres ?</strong> Oui → <strong>StatefulSet</strong> (bases répliquées). Non → <strong>Deployment</strong> (le cas général, sans état).</li>
+</ol>
+<p>Un <strong>Pod</strong> nu n'est utile que pour un test ou un débogage ; un <strong>ReplicaSet</strong> ne s'écrit presque jamais à la main (le Deployment le gère).</p></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Arbre de décision des ressources de workload">
+  <rect class="cp" x="230" y="10" width="220" height="36" rx="8"/><text class="t" x="340" y="33">Le travail se termine ?</text>
+  <rect class="pu" x="20" y="80" width="180" height="40" rx="8"/><text class="t ts" x="110" y="98">une fois → Job</text><text class="t ts" x="110" y="113">horaire → CronJob</text>
+  <rect class="cp" x="260" y="80" width="260" height="36" rx="8"/><text class="t" x="390" y="103">Un Pod par node ?</text>
+  <rect class="nd" x="530" y="140" width="140" height="36" rx="8"/><text class="t" x="600" y="163">DaemonSet</text>
+  <rect class="cp" x="200" y="140" width="290" height="36" rx="8"/><text class="t" x="345" y="163">Identité et données par Pod ?</text>
+  <rect class="pd" x="120" y="190" width="150" height="34" rx="8"/><text class="t" x="195" y="212">StatefulSet</text>
+  <rect class="pd" x="380" y="190" width="150" height="34" rx="8"/><text class="t" x="455" y="212">Deployment</text>
+  <path class="ln" d="M280,46 L150,77"/><text class="ts" x="180" y="62">oui</text>
+  <path class="ln" d="M380,46 L390,77"/><text class="ts" x="395" y="66">non</text>
+  <path class="ln" d="M470,116 L590,137"/><text class="ts" x="540" y="122">oui</text>
+  <path class="ln" d="M360,116 L345,137"/><text class="ts" x="330" y="130">non</text>
+  <path class="ln" d="M300,176 L210,187"/><text class="ts" x="230" y="180">oui</text>
+  <path class="ln" d="M400,176 L450,187"/><text class="ts" x="440" y="180">non</text>
+</svg>
+<figcaption>Dans le doute, et pour toute application web sans état : Deployment.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : les cinq besoins de Nora</h2>
+<div class="table-wrap"><table>
+<tr><th>Besoin</th><th>Ressource</th><th>Pourquoi</th></tr>
+<tr><td>API <code>fidelite</code></td><td>Deployment</td><td>sans état, plusieurs réplicas interchangeables, mises à jour progressives</td></tr>
+<tr><td>Expiration des points chaque nuit</td><td>CronJob</td><td>se termine, selon un horaire</td></tr>
+<tr><td>Migration de schéma v2</td><td>Job</td><td>se termine, une seule fois</td></tr>
+<tr><td>Agent de métriques</td><td>DaemonSet</td><td>un par node</td></tr>
+<tr><td>Base dédiée répliquée</td><td>StatefulSet</td><td>noms stables, un disque par Pod</td></tr>
+</table></div>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : générer chaque ressource</span>
+<pre><code class="sh">
+$ k create deployment fidelite --image=registry.cloudpizza.fr/fidelite:1.0 --replicas=3 $do
+$ k create job migration-v2 --image=registry.cloudpizza.fr/fidelite:2.0 $do -- ./migrer --v2
+$ k create cronjob expiration --image=registry.cloudpizza.fr/fidelite:1.0 --schedule="0 3 * * *" $do -- ./expirer
+# Pas de « create » pour DaemonSet ni StatefulSet : on génère un Deployment et on modifie le kind.
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (3 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Écris dans <code>/opt/course/4/choix.txt</code>, une ligne par besoin, la ressource adaptée : (a) un collecteur de logs sur chaque node, (b) un rapport mensuel le 1er à 6 h, (c) l'API web <code>fidelite</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="txt">
+a DaemonSet
+b CronJob   (schedule "0 6 1 * *")
+c Deployment
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un Pod nu en production : s'il meurt avec son node, personne ne le recrée.</li>
+<li>Un Deployment pour une base répliquée : noms et disques non stables.</li>
+<li>Un Deployment pour une tâche qui se termine : il la relance en boucle (CrashLoopBackOff… ou « Completed » puis redémarrage).</li>
+<li><code>kubectl create</code> ne sait pas créer de DaemonSet ni de StatefulSet.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Se termine ? Job/CronJob. Un par node ? DaemonSet. Identité et disque ? StatefulSet. Sinon : Deployment.</li>
+<li>On génère avec <code>kubectl create … $do</code>, puis on modifie.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les contrôleurs ont été présentés en <span class="spiral">🔁 KCNA (ReplicaSet, Deployment, DaemonSet, StatefulSet, Job, CronJob)</span>. Ici, on apprend à les écrire vite, en commençant par le plus fréquent : le Deployment.</p></div>
+</main>
+</body>
+</html>

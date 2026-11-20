@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'attaquant sur le réseau · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/05-attacker-on-the-network/01-attaquant-sur-le-reseau"></script>
+</head>
+<body>
+<main class="content">
+<h1>L'attaquant sur le réseau</h1>
+<p class="lead">Depuis un Pod compromis, ou depuis une machine du même réseau, l'attaquant cherche à <strong>découvrir</strong> les services, à les <strong>joindre</strong> directement, et à <strong>écouter ou falsifier</strong> le trafic.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Étape ⑥ : depuis le Pod de <code>livraison</code>, l'attaquant a listé les Services grâce au DNS, puis s'est connecté directement à <code>postgres:5432</code> avec le mot de passe volé. Il a aussi joint l'endpoint de métadonnées du cloud et le port 10250 des kubelets.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : quatre familles de menaces réseau</span>
+<ul>
+<li><strong>Découverte</strong> : DNS du cluster, variables d'environnement des Services, scan de la plage d'IP des Pods.</li>
+<li><strong>Mouvement latéral</strong> : réseau plat → accès direct aux bases, aux API internes, aux ports des composants (kubelet 10250, etcd 2379).</li>
+<li><strong>Interception</strong> (<em>man-in-the-middle</em>) : écoute du trafic en clair, usurpation ARP/DNS (avec <code>NET_RAW</code>), Pod en <code>hostNetwork</code>.</li>
+<li><strong>Services exposés par erreur</strong> : dashboards sans authentification, NodePorts oubliés, LoadBalancers publics.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Mouvements réseau d'un attaquant depuis un Pod compromis">
+  <rect class="rd" x="250" y="90" width="180" height="56" rx="10"/><text class="t tb" x="340" y="114">Pod compromis</text><text class="t ts" x="340" y="132">livraison</text>
+  <rect class="pu" x="10" y="20" width="150" height="46" rx="8"/><text class="t ts" x="85" y="48">postgres:5432</text>
+  <rect class="cp" x="10" y="160" width="150" height="46" rx="8"/><text class="t ts" x="85" y="188">kubelet :10250</text>
+  <rect class="gr" x="520" y="20" width="150" height="46" rx="8"/><text class="t ts" x="595" y="48">169.254.169.254</text>
+  <rect class="b" x="520" y="160" width="150" height="46" rx="8"/><text class="t ts" x="595" y="182">dashboard</text><text class="t ts" x="595" y="198">sans auth</text>
+  <rect class="nd" x="265" y="10" width="150" height="40" rx="8"/><text class="t ts" x="340" y="34">CoreDNS : découverte</text>
+  <path class="lnr" d="M250,105 L160,48"/><path class="lnr" d="M250,135 L160,180"/><path class="lnr" d="M430,105 L520,48"/><path class="lnr" d="M430,135 L520,180"/><path class="lnr" d="M340,90 V54"/>
+  <text class="t ts tg" x="340" y="222">default deny + egress filtré + mTLS : toutes ces flèches deviennent bloquées</text>
+</svg>
+<figcaption>Dans un réseau plat, tout est à une connexion de distance.</figcaption>
+</figure>
+
+<h2>Menaces et parades</h2>
+<div class="table-wrap"><table>
+<tr><th>Menace</th><th>Parade</th></tr>
+<tr><td>Accès direct aux bases et services internes</td><td>NetworkPolicy default deny, ingress autorisé seulement depuis les clients légitimes</td></tr>
+<tr><td>Accès aux ports des composants (kubelet, etcd)</td><td>Pare-feu des nodes, authentification du kubelet, mTLS d'etcd</td></tr>
+<tr><td>Métadonnées du cloud</td><td>Egress bloquant 169.254.169.254, IMDSv2</td></tr>
+<tr><td>Écoute du trafic</td><td>mTLS (mesh), chiffrement CNI (WireGuard), TLS applicatif</td></tr>
+<tr><td>Usurpation ARP/DNS</td><td>Retirer <code>NET_RAW</code>, pas de <code>hostNetwork</code>, protections du CNI</td></tr>
+<tr><td>Services exposés par erreur</td><td>Inventaire des NodePorts/LoadBalancers, authentification sur toutes les interfaces d'admin</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le trafic <strong>est-ouest</strong> (entre services) est le terrain du mouvement latéral ; il est souvent moins surveillé que le nord-sud.</li>
+<li>Le DNS du cluster révèle tous les Services : ce n'est pas un problème en soi (on ne cache pas), mais chaque Service doit être protégé.</li>
+<li>Le chiffrement seul n'empêche pas l'accès : il faut aussi <strong>autoriser</strong> (NetworkPolicy, AuthorizationPolicy).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Menaces : découverte, mouvement latéral, interception, services exposés.</li>
+<li>Parades : default deny, egress filtré, mTLS ou chiffrement CNI, retrait de NET_RAW, inventaire des expositions.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 NetworkPolicy</span> (3.8), <span class="spiral">🔁 réseau plat et CNI</span> (2.9), <span class="spiral">🔁 mTLS</span> (5.4). Ce que l'attaquant cherche en se déplaçant : des <strong>données sensibles</strong>.</p></div>
+</main>
+</body>
+</html>

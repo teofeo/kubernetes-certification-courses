@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qui parle à l'API ? · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/01-authentication/01-qui-parle-a-l-api"></script>
+</head>
+<body>
+<main class="content">
+<h1>Qui parle à l'API ?</h1>
+<p class="lead">Chaque requête à l'API server doit d'abord répondre à la question « qui es-tu ? ». Kubernetes ne gère pas lui-même les comptes humains : il <strong>fait confiance</strong> à des méthodes d'authentification qu'on lui configure.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès fait l'inventaire : qui peut parler à l'API de CloudPizza ? Jade avec un certificat client généré il y a deux ans, la CI avec un jeton statique dans un fichier, les Pods avec leurs ServiceAccounts… et peut-être des requêtes <strong>anonymes</strong>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux familles d'identités</span>
+<ul>
+<li><strong>Les utilisateurs</strong> (humains, outils externes) : <strong>pas d'objet User</strong> dans Kubernetes. L'identité vient d'un certificat client, d'un fournisseur OIDC, d'un webhook ou d'un proxy d'authentification.</li>
+<li><strong>Les ServiceAccounts</strong> : objets Kubernetes (dans un namespace), identités des Pods et des automatismes. Ils s'authentifient par <strong>jeton</strong> (JWT).</li>
+</ul>
+<p>Plusieurs méthodes peuvent être actives : l'API server les essaie et la première qui reconnaît la requête donne l'identité (nom + groupes).</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 240" role="img" aria-label="Méthodes d'authentification vers l'API server">
+  <rect class="gr" x="10" y="20" width="160" height="40" rx="8"/><text class="t ts" x="90" y="45">👩 certificat client X.509</text>
+  <rect class="gr" x="10" y="70" width="160" height="40" rx="8"/><text class="t ts" x="90" y="95">👩 jeton OIDC (SSO)</text>
+  <rect class="gr" x="10" y="120" width="160" height="40" rx="8"/><text class="t ts" x="90" y="145">🤖 jeton de ServiceAccount</text>
+  <rect class="rd" x="10" y="170" width="160" height="40" rx="8"/><text class="t ts" x="90" y="195">❓ aucun identifiant</text>
+  <rect class="cp" x="250" y="80" width="170" height="80" rx="12"/><text class="t tb" x="335" y="110">API server</text><text class="t ts" x="335" y="130">authenticators</text><text class="t ts" x="335" y="146">(essayés à la suite)</text>
+  <path class="ln" d="M170,40 C210,40 210,100 246,105"/><path class="ln" d="M170,90 H246"/><path class="ln" d="M170,140 C210,140 210,130 246,128"/><path class="lnr" d="M170,190 C220,190 220,150 246,150"/>
+  <rect class="nd" x="480" y="40" width="190" height="70" rx="10"/><text class="t tb" x="575" y="64">identité reconnue</text><text class="t ts" x="575" y="82">user: jade</text><text class="t ts" x="575" y="98">groups: [ops]</text>
+  <rect class="rd" x="480" y="130" width="190" height="80" rx="10"/><text class="t tb" x="575" y="152">non reconnue</text><text class="t ts" x="575" y="170">anonymous activé :</text><text class="t ts" x="575" y="186">system:anonymous</text><text class="t ts" x="575" y="202">sinon : 401</text>
+  <path class="ln" d="M420,105 C450,105 450,75 476,75"/><path class="lnr" d="M420,140 C450,140 450,170 476,170"/>
+</svg>
+<figcaption>L'authentification produit un nom d'utilisateur et des groupes, que l'autorisation utilisera ensuite.</figcaption>
+</figure>
+
+<h2>Les méthodes d'authentification</h2>
+<div class="table-wrap"><table>
+<tr><th>Méthode</th><th>Comment l'identité est lue</th><th>Remarque sécurité</th></tr>
+<tr><td><strong>Certificat client X.509</strong></td><td><strong>CN</strong> = nom d'utilisateur, <strong>O</strong> = groupes, signé par la CA du cluster</td><td>Impossible à révoquer individuellement : préférer des durées courtes</td></tr>
+<tr><td><strong>OIDC</strong></td><td>ID token émis par un fournisseur d'identité (Keycloak, Entra ID, Google…)</td><td>Recommandé pour les humains : SSO, MFA, révocation centralisée</td></tr>
+<tr><td><strong>Jeton de ServiceAccount</strong></td><td>JWT signé par le cluster</td><td>Pour les workloads ; jetons liés et de courte durée (page suivante)</td></tr>
+<tr><td>Webhook token / proxy d'authentification</td><td>Délégué à un service externe</td><td>Intégrations d'entreprise</td></tr>
+<tr><td>Fichier de jetons statiques</td><td>Liste de jetons dans un fichier de l'API server</td><td><strong>À éviter</strong> : jetons permanents, changement = redémarrage</td></tr>
+<tr><td>Bootstrap tokens</td><td>Jetons temporaires pour joindre un node</td><td>Courte durée, usage limité à <code>kubeadm join</code></td></tr>
+</table></div>
+
+<h2>Les requêtes anonymes</h2>
+<p>Si aucune méthode ne reconnaît la requête et que <code>--anonymous-auth=true</code> (le défaut de l'API server), elle est traitée comme l'utilisateur <code>system:anonymous</code> du groupe <code>system:unauthenticated</code>. Elle n'a alors que les droits que RBAC accorde à ce groupe (normalement très peu : les points de santé, la découverte d'API). Le durcissement consiste à désactiver l'accès anonyme ou à ne lui accorder <strong>aucun</strong> droit.</p>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ openssl x509 -in jade.crt -noout -subject
+subject=O = ops, CN = jade          # CN → utilisateur « jade », O → groupe « ops »
+
+$ kubectl auth whoami                # demande à l'API qui elle pense que je suis
+ATTRIBUTE   VALUE
+Username    jade
+Groups      [ops system:authenticated]
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Pas d'objet User</strong> : on ne fait jamais <code>kubectl create user</code>.</li>
+<li>Un certificat client <strong>ne peut pas être révoqué</strong> par Kubernetes (pas de liste de révocation) : il reste valide jusqu'à expiration. Un certificat du groupe <code>system:masters</code> volé = accès admin jusqu'à expiration.</li>
+<li>L'authentification dit <strong>qui</strong> ; elle ne dit <strong>pas</strong> ce qui est permis (c'est l'autorisation).</li>
+<li>401 = non authentifié ; 403 = authentifié mais non autorisé.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Humains : certificats (CN/O) ou, mieux, <strong>OIDC</strong>. Workloads : <strong>ServiceAccounts</strong>.</li>
+<li>Requête non reconnue = <code>system:anonymous</code> (si activé) ou 401.</li>
+<li>Éviter les jetons statiques et les certificats longue durée.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est la porte ① du <span class="spiral">🔁 parcours d'une requête</span> (KCNA). Les certificats sont détaillés avec la <strong>PKI</strong> (5.5) et la protection du kubeconfig avec <strong>Client Security</strong> (2.10).</p></div>
+</main>
+</body>
+</html>

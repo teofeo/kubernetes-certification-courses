@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetworkPolicy · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/03-security/05-networkpolicy"></script>
+</head>
+<body>
+<main class="content">
+<h1>NetworkPolicy</h1>
+<p class="lead">Par défaut, dans un cluster, tout le monde parle à tout le monde. Une NetworkPolicy est un pare-feu entre Pods, décrit avec des labels.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>L'auditeur bancaire pose une question simple : « Si quelqu'un prend le contrôle du <code>front</code>, peut-il interroger directement la base <code>postgres</code> ? » Réponse gênante de Jade : oui. Il faut que seuls <code>commandes</code> et <code>paiement</code> puissent joindre <code>postgres</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>Une <strong>NetworkPolicy</strong> sélectionne des Pods (<code>podSelector</code>) et décrit le trafic <strong>autorisé</strong> en <strong>entrée</strong> (<code>ingress</code>) et/ou en <strong>sortie</strong> (<code>egress</code>).</li>
+<li>Tant qu'aucune politique ne sélectionne un Pod, <strong>tout est autorisé</strong> pour lui.</li>
+<li>Dès qu'une politique le sélectionne pour un sens (entrée ou sortie), <strong>tout ce qui n'est pas explicitement autorisé est bloqué</strong> dans ce sens.</li>
+<li>Les sources et destinations s'expriment par <code>podSelector</code>, <code>namespaceSelector</code> ou <code>ipBlock</code> (plages d'IP), et par ports.</li>
+</ul>
+<p>⚠️ C'est le <strong>plugin CNI</strong> qui applique les NetworkPolicies. S'il ne les supporte pas (Flannel seul, par exemple), elles sont <strong>ignorées sans erreur</strong>.</p>
+</div>
+
+<h2>🔍 L'exemple concret</h2>
+<p class="code-label">1. On bloque tout le trafic entrant du namespace (« default deny »)</p>
+<pre><code class="yaml">
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tout-refuser-en-entree
+  namespace: cloudpizza
+spec:
+  podSelector: {}             # {} = tous les Pods du namespace
+  policyTypes: ["Ingress"]    # aucune règle ingress listée → tout l'entrant est bloqué
+</code></pre>
+<p class="code-label">2. On ouvre uniquement ce qui est nécessaire</p>
+<pre><code class="yaml">
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-autorise
+  namespace: cloudpizza
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres           # cette politique protège les Pods postgres
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - podSelector:
+        matchExpressions:
+        - key: app
+          operator: In
+          values: ["commandes", "paiement"]   # seuls ces Pods peuvent entrer…
+    ports:
+    - protocol: TCP
+      port: 5432                              # …et seulement sur le port de postgres
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="NetworkPolicy protégeant postgres">
+  <rect class="pd" x="20" y="20" width="150" height="46" rx="8"/><text class="t" x="95" y="48">commandes</text>
+  <rect class="pd" x="20" y="87" width="150" height="46" rx="8"/><text class="t" x="95" y="115">paiement</text>
+  <rect class="rd" x="20" y="154" width="150" height="46" rx="8"/><text class="t" x="95" y="182">front (piraté ?)</text>
+  <rect class="pu" x="440" y="70" width="220" height="80" rx="12"/><text class="t tb" x="550" y="102">postgres :5432</text><text class="t ts" x="550" y="124">protégé par NetworkPolicy</text>
+  <path class="lng" d="M170,43 L436,95"/><path class="lng" d="M170,110 H436"/>
+  <path class="lnr" d="M170,177 L330,150"/><text class="t tb tr" x="350" y="152">✗</text>
+  <text class="t ts tg" x="300" y="55">autorisé</text>
+</svg>
+<figcaption>Seuls les Pods explicitement autorisés atteignent la base. Le reste est bloqué.</figcaption>
+</figure>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Par défaut, tout est ouvert</strong>. Une NetworkPolicy ne fait qu'<strong>autoriser</strong> : il n'y a pas de règle « deny » explicite. Le blocage vient du fait d'être sélectionné.</li>
+<li><strong>Les politiques s'additionnent</strong> : si deux politiques sélectionnent un Pod, l'union de leurs autorisations s'applique.</li>
+<li><strong>Le CNI doit les supporter</strong> (Calico, Cilium… oui. Flannel seul, non).</li>
+<li>Bloquer l'<strong>egress</strong> sans autoriser le DNS (port 53 vers CoreDNS) casse la résolution des noms de toute l'application.</li>
+<li>Une NetworkPolicy est un objet <strong>de namespace</strong> : elle protège les Pods de son namespace.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Par défaut, <strong>tout le trafic entre Pods est autorisé</strong>.</li>
+<li>Un Pod sélectionné par une NetworkPolicy n'accepte plus que le trafic <strong>explicitement autorisé</strong> (ingress et/ou egress).</li>
+<li>Sources et destinations : <code>podSelector</code>, <code>namespaceSelector</code>, <code>ipBlock</code>, plus les ports.</li>
+<li>Bonne pratique : <strong>default deny</strong>, puis ouvrir au cas par cas.</li>
+<li>Appliquées par le <strong>CNI</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les labels encore <span class="spiral">🔁 Administration</span>, le CNI <span class="spiral">🔁 Networking</span>, et la réponse à « un namespace n'isole pas le réseau » <span class="spiral">🔁 Namespaces</span>. En KCSA, tu iras plus loin avec les politiques de couche 7 et le chiffrement mTLS. Le cluster est protégé. Mais un jour, quelque chose va casser… Direction <strong>Troubleshooting</strong>.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protéger etcd · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/02-etcd/01-proteger-etcd"></script>
+</head>
+<body>
+<main class="content">
+<h1>Protéger etcd</h1>
+<p class="lead">etcd contient <strong>tout</strong> l'état du cluster, Secrets compris. Accéder à etcd, c'est contourner toute l'authentification, RBAC et l'admission de l'API server. C'est la cible la plus précieuse du cluster.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade découvre que le port 2379 d'etcd était joignable depuis les workers, et que la sauvegarde nocturne (<code>snapshot.db</code>) était copiée en clair sur un partage. Inès : « Avec l'un ou l'autre, pas besoin d'un seul droit RBAC pour lire nos mots de passe. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : seul l'API server parle à etcd, en mTLS</span>
+<ul>
+<li><strong>Isolation réseau</strong> : 2379 (clients) et 2380 (entre membres) joignables uniquement par l'API server et les autres membres.</li>
+<li><strong>mTLS</strong> : etcd exige un certificat client signé par <strong>sa propre CA</strong> ; les membres s'authentifient entre eux.</li>
+<li><strong>Chiffrement au repos</strong> : les Secrets chiffrés par l'API server (EncryptionConfiguration), et le disque chiffré.</li>
+<li><strong>Sauvegardes</strong> : régulières, chiffrées, stockées à part, testées.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="etcd accessible seulement à l'API server en mTLS">
+  <rect class="cp" x="10" y="70" width="150" height="60" rx="10"/><text class="t tb" x="85" y="96">API server</text><text class="t ts" x="85" y="114">cert client etcd</text>
+  <rect class="pu" x="250" y="30" width="130" height="50" rx="10"/><text class="t tb" x="315" y="60">etcd-1</text>
+  <rect class="pu" x="250" y="120" width="130" height="50" rx="10"/><text class="t tb" x="315" y="150">etcd-2</text>
+  <rect class="pu" x="420" y="75" width="130" height="50" rx="10"/><text class="t tb" x="485" y="105">etcd-3</text>
+  <path class="lng" d="M160,95 C200,95 210,60 246,58"/><text class="t ts tg" x="200" y="70">2379 mTLS</text>
+  <path class="ln2" d="M380,55 L420,90"/><path class="ln2" d="M380,145 L420,110"/><path class="ln2" d="M315,80 V120"/><text class="t ts" x="440" y="150">2380 peer mTLS</text>
+  <rect class="rd" x="580" y="20" width="90" height="50" rx="10"/><text class="t ts tb" x="625" y="42">Pod / node</text><text class="t ts" x="625" y="58">worker</text>
+  <path class="lnr" d="M580,45 C520,30 440,40 384,50"/><text class="t ts tr" x="520" y="22">⛔ pare-feu</text>
+  <rect class="gr" x="580" y="140" width="90" height="56" rx="10"/><text class="t ts tb" x="625" y="162">snapshot</text><text class="t ts" x="625" y="180">chiffré, à part</text>
+</svg>
+<figcaption>Un seul client légitime : l'API server. Tout le reste est filtré.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+  - command:
+    - etcd
+    - --listen-client-urls=https://10.0.0.10:2379    # HTTPS uniquement
+    - --client-cert-auth=true                        # exige un certificat client
+    - --trusted-ca-file=/etc/kubernetes/pki/etcd/ca.crt
+    - --cert-file=/etc/kubernetes/pki/etcd/server.crt
+    - --key-file=/etc/kubernetes/pki/etcd/server.key
+    - --peer-client-cert-auth=true                   # mTLS entre membres aussi
+    - --peer-trusted-ca-file=/etc/kubernetes/pki/etcd/ca.crt
+    - --peer-cert-file=/etc/kubernetes/pki/etcd/peer.crt
+    - --peer-key-file=/etc/kubernetes/pki/etcd/peer.key
+    # --auto-tls=true serait à proscrire : certificats auto-signés, non vérifiés
+</code></pre>
+<pre><code class="sh">
+$ ETCDCTL_API=3 etcdctl snapshot save /backup/etcd.db \
+    --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+    --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt \
+    --key=/etc/kubernetes/pki/etcd/healthcheck-client.key
+$ gpg --encrypt --recipient sauvegarde@cloudpizza.fr /backup/etcd.db   # chiffré avant d'être déplacé
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un accès en lecture à etcd = <strong>tous les Secrets</strong> (en clair si le chiffrement au repos n'est pas activé).</li>
+<li>Un accès en écriture à etcd = <strong>contrôle total</strong> du cluster (créer des objets en contournant admission et RBAC).</li>
+<li>etcd a souvent <strong>sa propre CA</strong>, distincte de celle du cluster : un certificat client du cluster ne doit pas suffire pour lui parler.</li>
+<li>La <strong>sauvegarde</strong> est aussi sensible qu'etcd lui-même.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Ports 2379 (client) et 2380 (peer) filtrés ; seul l'API server est client.</li>
+<li>mTLS partout : <code>--client-cert-auth</code>, <code>--peer-client-cert-auth</code>, CA dédiée.</li>
+<li>Secrets chiffrés au repos, sauvegardes chiffrées et isolées.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 etcd</span> a été présenté en KCNA (quorum, Raft). Le chiffrement des Secrets est en 3.5 ; la CA d'etcd en <strong>PKI</strong> (5.5).</p></div>
+</main>
+</body>
+</html>

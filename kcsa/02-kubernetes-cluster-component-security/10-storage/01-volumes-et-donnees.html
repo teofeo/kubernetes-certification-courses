@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Volumes, données et chiffrement · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/10-storage/01-volumes-et-donnees"></script>
+</head>
+<body>
+<main class="content">
+<h1>Volumes, données et chiffrement</h1>
+<p class="lead">Les volumes contiennent les données qui comptent : commandes, clients, paiements. La sécurité du stockage, c'est contrôler <strong>qui peut monter quoi</strong>, protéger les données <strong>au repos</strong> et <strong>en transit</strong>, et garder les droits sur les fichiers au minimum.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik a créé un PersistentVolume <code>hostPath</code> pour « tester vite » PostgreSQL. Le test est resté en production. Inès : « Les données de nos clients sont dans un dossier du node, en clair, lisibles par tout Pod qui monte ce même chemin. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : quatre protections</span>
+<ul>
+<li><strong>Pas de hostPath</strong> pour les données applicatives : utiliser des PVC avec un pilote <strong>CSI</strong>.</li>
+<li><strong>Chiffrement au repos</strong> des volumes : par le stockage (disques cloud chiffrés, souvent avec une clé KMS paramétrée dans la <strong>StorageClass</strong>) ou par le pilote CSI.</li>
+<li><strong>Contrôle d'accès</strong> : RBAC sur les PVC, PV et StorageClasses ; un Pod ne monte qu'un PVC de son namespace ; <code>readOnly</code> quand l'écriture est inutile ; <code>fsGroup</code> et permissions de fichiers minimales.</li>
+<li><strong>Cycle de vie</strong> : <code>reclaimPolicy</code> réfléchie (Delete efface, Retain conserve des données qu'il faudra nettoyer), sauvegardes et snapshots chiffrés.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Chemin d'un volume du Pod au disque chiffré">
+  <rect class="pd" x="10" y="70" width="130" height="60" rx="10"/><text class="t tb" x="75" y="94">Pod postgres</text><text class="t ts" x="75" y="112">fsGroup, non root</text>
+  <rect class="b" x="180" y="70" width="110" height="60" rx="10"/><text class="t tb" x="235" y="94">PVC</text><text class="t ts" x="235" y="112">namespace</text>
+  <rect class="b" x="330" y="70" width="130" height="60" rx="10"/><text class="t tb" x="395" y="94">StorageClass</text><text class="t ts" x="395" y="112">encrypted, kmsKey</text>
+  <rect class="pu" x="500" y="70" width="170" height="60" rx="10"/><text class="t tb" x="585" y="94">disque (CSI)</text><text class="t ts" x="585" y="112">🔒 chiffré au repos</text>
+  <path class="ln" d="M140,100 H176"/><path class="ln" d="M290,100 H326"/><path class="ln" d="M460,100 H496"/>
+  <rect class="rd" x="10" y="150" width="200" height="50" rx="10"/><text class="t ts" x="110" y="172">hostPath : données sur le</text><text class="t ts" x="110" y="188">node, en clair, partagées ⛔</text>
+  <text class="t ts" x="430" y="170">snapshots et sauvegardes chiffrés aussi</text>
+</svg>
+<figcaption>Le Pod ne connaît que son PVC ; le chiffrement est réglé dans la StorageClass ou le stockage.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: chiffre
+provisioner: ebs.csi.aws.com           # pilote CSI (ici AWS)
+parameters:
+  encrypted: "true"                    # chiffrement au repos du disque
+  kmsKeyId: arn:aws:kms:eu-west-3:…    # avec une clé gérée dans le KMS
+reclaimPolicy: Retain                  # les données survivent au PVC : à nettoyer volontairement
+allowVolumeExpansion: true
+---
+# dans le Pod postgres
+  securityContext:
+    runAsNonRoot: true
+    fsGroup: 999                       # groupe propriétaire du volume
+  containers:
+  - name: postgres
+    volumeMounts:
+    - name: data
+      mountPath: /var/lib/postgresql/data
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>hostPath</strong> : données liées à un node, en clair, accessibles à tout Pod qui monte le même chemin ; bloqué par baseline.</li>
+<li>Le chiffrement au repos des volumes est différent du chiffrement des Secrets dans etcd (3.5).</li>
+<li>Les pilotes <strong>CSI</strong> tournent souvent avec des privilèges élevés (DaemonSet privilégié) : ce sont des composants sensibles à mettre à jour.</li>
+<li>Avec <code>Retain</code>, un PV libéré garde les données d'un ancien locataire : à effacer avant réutilisation.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>PVC + CSI, pas de hostPath.</li>
+<li>Chiffrement au repos via le stockage ou la StorageClass (clé KMS).</li>
+<li>RBAC sur PVC/PV/StorageClass, <code>readOnly</code>, <code>fsGroup</code>, non root.</li>
+<li>Snapshots et sauvegardes chiffrés ; reclaimPolicy maîtrisée.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 PV, PVC, StorageClass, CSI</span> (KCNA Storage). Le vol de données revient dans <strong>Access to Sensitive Data</strong> (4.6).</p></div>
+</main>
+</body>
+</html>

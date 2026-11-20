@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaemonSet et StatefulSet · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/02-workload-resources/03-daemonset-et-statefulset"></script>
+</head>
+<body>
+<main class="content">
+<h1>DaemonSet et StatefulSet</h1>
+<p class="lead">Deux contrôleurs sans commande <code>create</code> : on les écrit en partant d'un Deployment généré. Il suffit de connaître ce qui change.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade demande un agent <code>metrics-agent</code> sur chaque node. Nora tape <code>kubectl create daemonset</code> : « error: unknown command ». Malik : « Génère un Deployment, change le kind, retire replicas et strategy. Trente secondes. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : partir du Deployment et changer peu de choses</span>
+<ul>
+<li><strong>DaemonSet</strong> : <code>kind: DaemonSet</code>, <strong>pas de <code>replicas</code></strong> (un Pod par node éligible), <code>strategy</code> devient <code>updateStrategy</code> (on peut la retirer). Pour aller sur le control plane : une toleration.</li>
+<li><strong>StatefulSet</strong> : <code>kind: StatefulSet</code>, <strong><code>serviceName</code></strong> obligatoire (Service headless), <code>volumeClaimTemplates</code> pour un disque par Pod, Pods nommés <code>nom-0</code>, <code>nom-1</code>… créés dans l'ordre.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="DaemonSet et StatefulSet">
+  <text class="tb" x="20" y="22">DaemonSet : un Pod par node</text>
+  <rect class="nd" x="20" y="35" width="90" height="60" rx="8"/><text class="t ts" x="65" y="55">w1</text><rect class="pd" x="35" y="62" width="60" height="24" rx="5"/><text class="t ts" x="65" y="79">agent</text>
+  <rect class="nd" x="120" y="35" width="90" height="60" rx="8"/><text class="t ts" x="165" y="55">w2</text><rect class="pd" x="135" y="62" width="60" height="24" rx="5"/><text class="t ts" x="165" y="79">agent</text>
+  <rect class="nd" x="220" y="35" width="90" height="60" rx="8"/><text class="t ts" x="265" y="55">w3</text><rect class="pd" x="235" y="62" width="60" height="24" rx="5"/><text class="t ts" x="265" y="79">agent</text>
+  <text class="ts" x="20" y="120">nouveau node → nouveau Pod, automatiquement</text>
+  <text class="tb" x="370" y="22">StatefulSet : identité + disque</text>
+  <rect class="pd" x="370" y="35" width="90" height="34" rx="6"/><text class="t ts" x="415" y="57">redis-0</text>
+  <rect class="pd" x="475" y="35" width="90" height="34" rx="6"/><text class="t ts" x="520" y="57">redis-1</text>
+  <rect class="pd" x="580" y="35" width="90" height="34" rx="6"/><text class="t ts" x="625" y="57">redis-2</text>
+  <rect class="cp" x="370" y="90" width="90" height="30" rx="6"/><text class="t ts" x="415" y="110">data-redis-0</text>
+  <rect class="cp" x="475" y="90" width="90" height="30" rx="6"/><text class="t ts" x="520" y="110">data-redis-1</text>
+  <rect class="cp" x="580" y="90" width="90" height="30" rx="6"/><text class="t ts" x="625" y="110">data-redis-2</text>
+  <path class="ln2" d="M415,69 V90 M520,69 V90 M625,69 V90"/>
+  <text class="ts" x="370" y="145">redis-0.redis.fidelite.svc.cluster.local</text>
+</svg>
+<figcaption>DaemonSet : la topologie du cluster décide du nombre de Pods. StatefulSet : chaque Pod garde son nom et son PVC.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: DaemonSet                     # était : Deployment
+metadata:
+  name: metrics-agent
+  namespace: monitoring
+spec:                               # plus de replicas ni de strategy
+  selector:
+    matchLabels: { app: metrics-agent }
+  template:
+    metadata:
+      labels: { app: metrics-agent }
+    spec:
+      tolerations:                  # aussi sur le control plane
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+      containers:
+      - name: agent
+        image: prom/node-exporter:v1.8.2
+</code></pre>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: fidelite
+spec:
+  serviceName: redis                # Service headless (clusterIP: None) à créer aussi
+  replicas: 3
+  selector:
+    matchLabels: { app: redis }
+  template:
+    metadata:
+      labels: { app: redis }
+    spec:
+      containers:
+      - name: redis
+        image: redis:7
+        volumeMounts:
+        - { name: data, mountPath: /data }
+  volumeClaimTemplates:
+  - metadata: { name: data }
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources: { requests: { storage: 1Gi } }
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k create deployment metrics-agent --image=prom/node-exporter:v1.8.2 -n monitoring $do &gt; ds.yaml
+$ sed -i 's/kind: Deployment/kind: DaemonSet/; /replicas:/d; /strategy:/d' ds.yaml
+$ k apply -f ds.yaml && k get ds -n monitoring
+$ k create service clusterip redis --clusterip=None --tcp=6379 -n fidelite    # le Service headless
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace monitoring</div>
+<p>Crée un DaemonSet <code>log-agent</code> (image <code>fluent/fluent-bit:3.0</code>, label <code>app=log-agent</code>) qui tourne aussi sur les nodes du control plane. Vérifie qu'il y a un Pod par node.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create deployment log-agent --image=fluent/fluent-bit:3.0 -n monitoring $do &gt; ds.yaml
+# éditer : kind: DaemonSet, supprimer replicas et strategy, ajouter la toleration control-plane
+$ k apply -f ds.yaml
+$ k get ds log-agent -n monitoring        # DESIRED = nombre de nodes
+$ k get pods -n monitoring -o wide -l app=log-agent
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Laisser <code>replicas</code> dans un DaemonSet : refusé (champ inconnu).</li>
+<li>Oublier <code>serviceName</code> ou le Service headless : pas de noms DNS stables par Pod.</li>
+<li>Supprimer un StatefulSet ne supprime pas ses PVC (les données restent).</li>
+<li>Réduire les réplicas d'un StatefulSet supprime d'abord le Pod au numéro le plus haut.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Générer un Deployment, changer le kind, adapter les champs.</li>
+<li>DaemonSet : pas de replicas, tolerations pour le control plane.</li>
+<li>StatefulSet : serviceName + Service headless + volumeClaimTemplates.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les volumeClaimTemplates reviennent en détail en 1.4. Page suivante : les ressources qui se terminent, Job et CronJob.</p></div>
+</main>
+</body>
+</html>

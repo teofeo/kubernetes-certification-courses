@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 2 · Container Orchestration · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcna/02-container-orchestration/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCNA · Domaine 2</span><span class="badge muted">28 % de l'examen</span></div>
+<h1>Domaine 2 : Container Orchestration</h1>
+<p class="lead">Les Pods tournent. Maintenant il faut qu'ils <strong>communiquent</strong>, qu'ils <strong>gardent leurs données</strong>, qu'ils soient <strong>protégés</strong>, et qu'on sache <strong>réparer</strong> quand ça casse.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p>L'application tourne dans un cluster Kubernetes. Mais Malik, le développeur, pose les bonnes questions : « Comment le front trouve l'API commandes si les Pods changent d'adresse ? Où vont les données de la base si le Pod redémarre ? Et qui a le droit de tout supprimer ? »</p>
+</div>
+
+<h2>Ce que tu vas apprendre</h2>
+<ol>
+<li><strong>Networking (2.1)</strong> : le modèle réseau, les Services, le DNS, l'entrée du trafic (Ingress, Gateway API) et le service mesh.</li>
+<li><strong>Storage (2.4)</strong> : les volumes, PV, PVC, StorageClass et CSI.</li>
+<li><strong>Security (2.2)</strong> : les 4C, le parcours d'une requête dans l'API, RBAC, Pod Security et NetworkPolicy.</li>
+<li><strong>Troubleshooting (2.3)</strong> : une méthode d'enquête et la lecture des états, events et logs.</li>
+</ol>
+
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

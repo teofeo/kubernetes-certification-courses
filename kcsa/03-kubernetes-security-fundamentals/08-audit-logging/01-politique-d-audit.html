@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La politique d'audit · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/08-audit-logging/01-politique-d-audit"></script>
+</head>
+<body>
+<main class="content">
+<h1>La politique d'audit</h1>
+<p class="lead">Les journaux d'audit de l'API server répondent à « qui a fait quoi, quand, sur quoi, et avec quel résultat ? ». Sans eux, une enquête après incident est une devinette.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès voulait savoir quand le ServiceAccount de <code>livraison</code> avait lu les Secrets pour la première fois. Réponse de Jade : « L'audit n'était pas activé. » L'attaquant a peut-être été là depuis des semaines.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : une politique qui dit quoi enregistrer, et avec quel détail</span>
+<p>L'API server reçoit une <strong>politique d'audit</strong> (<code>--audit-policy-file</code>) et un ou plusieurs <strong>backends</strong> : fichier de logs (<code>--audit-log-path</code>) ou <strong>webhook</strong> vers un service externe. Chaque requête est comparée aux règles <strong>dans l'ordre</strong> : la <strong>première</strong> qui correspond fixe le niveau de détail.</p>
+</div>
+
+<h2>Les quatre niveaux</h2>
+<div class="table-wrap"><table>
+<tr><th>Niveau</th><th>Ce qui est enregistré</th><th>Exemple d'usage</th></tr>
+<tr><td><code>None</code></td><td>Rien</td><td>Bruit sans intérêt (health checks, events)</td></tr>
+<tr><td><code>Metadata</code></td><td>Qui, quoi, quand, résultat ; <strong>pas</strong> le contenu</td><td><strong>Secrets</strong>, ConfigMaps (pour ne pas copier les valeurs dans les logs)</td></tr>
+<tr><td><code>Request</code></td><td>Métadonnées + corps de la requête</td><td>Modifications de workloads</td></tr>
+<tr><td><code>RequestResponse</code></td><td>+ corps de la réponse</td><td>Changements RBAC, très sensibles</td></tr>
+</table></div>
+<p>Les <strong>étapes</strong> (<em>stages</em>) d'une requête : <code>RequestReceived</code>, <code>ResponseStarted</code> (requêtes longues comme watch), <code>ResponseComplete</code>, <code>Panic</code>. On peut ignorer certaines étapes (<code>omitStages</code>).</p>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="La politique d'audit associe un niveau à chaque requête et l'envoie aux backends">
+  <rect class="gr" x="10" y="70" width="120" height="50" rx="10"/><text class="t tb" x="70" y="100">requête</text>
+  <rect class="cp" x="170" y="30" width="200" height="130" rx="12"/><text class="t tb" x="270" y="54">politique d'audit</text>
+  <text class="t ts" x="270" y="80">règle 1 : events → None</text><text class="t ts" x="270" y="100">règle 2 : secrets → Metadata</text><text class="t ts" x="270" y="120">règle 3 : rbac → RequestResponse</text><text class="t ts" x="270" y="140">règle 4 : reste → Metadata</text>
+  <rect class="nd" x="430" y="30" width="240" height="50" rx="10"/><text class="t ts" x="550" y="60">backend log : /var/log/audit.log</text>
+  <rect class="pu" x="430" y="110" width="240" height="50" rx="10"/><text class="t ts" x="550" y="140">backend webhook → SIEM</text>
+  <path class="ln" d="M130,95 H166"/><path class="ln" d="M370,80 C400,80 400,55 426,55"/><path class="ln" d="M370,110 C400,110 400,135 426,135"/>
+</svg>
+<figcaption>La première règle qui correspond l'emporte : l'ordre des règles compte.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: ["RequestReceived"]       # évite de doubler chaque événement
+rules:
+- level: None                         # ① ignorer le bruit
+  resources:
+  - group: ""
+    resources: ["events"]
+- level: Metadata                     # ② Secrets : qui/quand, jamais les valeurs
+  resources:
+  - group: ""
+    resources: ["secrets", "configmaps"]
+- level: RequestResponse              # ③ tout changement de droits, en détail
+  resources:
+  - group: "rbac.authorization.k8s.io"
+- level: Metadata                     # ④ tout le reste
+</code></pre>
+<pre><code class="txt">
+{"kind":"Event","level":"Metadata","verb":"list",
+ "user":{"username":"system:serviceaccount:cloudpizza:livraison"},
+ "objectRef":{"resource":"secrets","namespace":"cloudpizza"},
+ "responseStatus":{"code":200},"requestReceivedTimestamp":"2026-11-14T21:12:03Z"}
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>L'audit est <strong>désactivé par défaut</strong> sur un cluster auto-installé : sans politique, rien n'est enregistré.</li>
+<li>Pour les Secrets, utiliser <strong>Metadata</strong> : <code>Request</code>/<code>RequestResponse</code> copieraient les valeurs dans les logs.</li>
+<li>C'est la <strong>première</strong> règle correspondante qui s'applique : une règle générale placée en tête masque les suivantes.</li>
+<li>Les journaux d'audit doivent être <strong>envoyés hors du cluster</strong> et protégés : un attaquant root sur le control plane pourrait les effacer.</li>
+<li>L'audit concerne les requêtes à l'<strong>API server</strong>, pas ce qui se passe dans les conteneurs (pour cela : Falco, 5.3).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>--audit-policy-file</code> + backend log (<code>--audit-log-path</code>) ou webhook.</li>
+<li>Niveaux : None, Metadata, Request, RequestResponse.</li>
+<li>Première règle correspondante gagne ; Secrets en Metadata.</li>
+<li>Contrôle <strong>détectif</strong> : exporter vers un SIEM et alerter.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>L'audit a été cité en KCNA. Il alimente la <strong>détection</strong> (5.3), révèle la <strong>persistance</strong> (4.2) et sert de preuve pour la <strong>conformité</strong> (D6). PSA en mode <code>audit</code> y écrit ses annotations (3.2).</p></div>
+</main>
+</body>
+</html>

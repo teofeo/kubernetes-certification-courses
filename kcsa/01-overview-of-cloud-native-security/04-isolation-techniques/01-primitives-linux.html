@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les primitives Linux d'isolation · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/04-isolation-techniques/01-primitives-linux"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les primitives Linux d'isolation</h1>
+<p class="lead">Un conteneur n'est pas une boîte magique : c'est un processus Linux auquel le noyau applique plusieurs restrictions. Les connaître, c'est savoir ce que chaque réglage du <code>securityContext</code> active vraiment.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik : « Mais un conteneur, c'est isolé, non ? Comment l'attaquant a pu devenir root sur le node ? » Inès : « Un conteneur est isolé <em>par</em> le noyau, <em>avec</em> le noyau de l'hôte. Si tu lui donnes <code>privileged</code>, tu retires presque toutes les barrières. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : six barrières empilées</span>
+<ol>
+<li><strong>Namespaces</strong> : ce que le processus <strong>voit</strong> (PID, réseau, montages, utilisateurs, hostname, IPC).</li>
+<li><strong>cgroups</strong> : ce qu'il peut <strong>consommer</strong> (CPU, mémoire, nombre de processus).</li>
+<li><strong>Capabilities</strong> : le pouvoir de root, découpé en ~40 morceaux (<code>CAP_NET_ADMIN</code>, <code>CAP_SYS_ADMIN</code>…). On n'en garde que le nécessaire.</li>
+<li><strong>seccomp</strong> : la liste des <strong>appels système</strong> autorisés (filtre au niveau du noyau).</li>
+<li><strong>AppArmor / SELinux</strong> : contrôle d'accès obligatoire (<em>MAC</em>) sur les fichiers, le réseau…</li>
+<li><strong>User namespace</strong> : root <em>dans</em> le conteneur correspond à un utilisateur non privilégié <em>sur</em> l'hôte.</li>
+</ol>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Barrières entre un processus conteneurisé et le noyau">
+  <rect class="pd" x="250" y="10" width="180" height="44" rx="10"/><text class="t tb" x="340" y="38">processus du conteneur</text>
+  <rect class="b" x="60" y="70" width="560" height="26" rx="6"/><text class="t ts" x="340" y="88">namespaces : vue limitée (PID, net, mnt, user…)</text>
+  <rect class="b" x="60" y="100" width="560" height="26" rx="6"/><text class="t ts" x="340" y="118">cgroups : CPU, mémoire, PIDs plafonnés</text>
+  <rect class="b" x="60" y="130" width="560" height="26" rx="6"/><text class="t ts" x="340" y="148">capabilities : seulement les privilèges utiles</text>
+  <rect class="b" x="60" y="160" width="560" height="26" rx="6"/><text class="t ts" x="340" y="178">seccomp : seulement les appels système utiles</text>
+  <rect class="b" x="60" y="190" width="560" height="26" rx="6"/><text class="t ts" x="340" y="208">AppArmor / SELinux : accès fichiers et réseau contrôlés</text>
+  <rect class="nd" x="60" y="224" width="560" height="30" rx="8"/><text class="t tb" x="340" y="244">noyau Linux de l'hôte (partagé)</text>
+  <path class="ln" d="M340,54 V66"/>
+</svg>
+<figcaption>Chaque appel du processus traverse ces filtres avant d'atteindre le noyau partagé.</figcaption>
+</figure>
+
+<h2>Du noyau au YAML</h2>
+<div class="table-wrap"><table>
+<tr><th>Primitive</th><th>Ce qu'on règle dans Kubernetes</th><th>Le réglage dangereux</th></tr>
+<tr><td>Namespaces</td><td>Activés par défaut pour chaque Pod</td><td><code>hostPID</code>, <code>hostNetwork</code>, <code>hostIPC: true</code> (partage avec le node)</td></tr>
+<tr><td>cgroups</td><td><code>resources.requests</code> / <code>limits</code></td><td>Pas de limits : un conteneur peut affamer le node</td></tr>
+<tr><td>Capabilities</td><td><code>capabilities.drop: ["ALL"]</code>, <code>add</code> au cas par cas</td><td><code>add: ["SYS_ADMIN"]</code> (presque root)</td></tr>
+<tr><td>seccomp</td><td><code>seccompProfile.type: RuntimeDefault</code></td><td><code>Unconfined</code> (aucun filtre)</td></tr>
+<tr><td>AppArmor / SELinux</td><td><code>appArmorProfile</code>, <code>seLinuxOptions</code></td><td>Profil <code>Unconfined</code></td></tr>
+<tr><td>User namespace</td><td><code>hostUsers: false</code> (fonctionnalité récente)</td><td>root du conteneur = root du node</td></tr>
+<tr><td>Tout à la fois</td><td>—</td><td><code>privileged: true</code> : désactive presque toutes les barrières</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+spec:
+  hostPID: false                   # (défaut) ne voit pas les processus du node
+  hostNetwork: false               # (défaut) a son propre réseau
+  containers:
+  - name: commandes
+    image: registry.cloudpizza.fr/commandes:2.3
+    securityContext:
+      runAsNonRoot: true
+      capabilities:
+        drop: ["ALL"]              # retire toutes les capabilities
+        add: ["NET_BIND_SERVICE"]  # sauf celle d'écouter sur un port &lt; 1024
+      seccompProfile:
+        type: RuntimeDefault       # profil seccomp par défaut du runtime
+    resources:
+      limits: { cpu: "500m", memory: "256Mi" }   # cgroups
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le <strong>noyau est partagé</strong> : une faille du noyau peut permettre de sortir de n'importe quel conteneur (d'où les sandboxes, page suivante).</li>
+<li><strong>seccomp filtre les appels système</strong> ; les <strong>capabilities découpent les privilèges</strong> de root : ce sont deux mécanismes différents.</li>
+<li>Par défaut, Kubernetes n'applique <strong>pas</strong> de profil seccomp (<code>Unconfined</code>) tant qu'on ne demande pas <code>RuntimeDefault</code> (le profil <em>restricted</em> l'exige).</li>
+<li><code>CAP_SYS_ADMIN</code> est surnommée « le nouveau root ».</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Namespaces = voir ; cgroups = consommer ; capabilities = privilèges ; seccomp = appels système ; AppArmor/SELinux = MAC.</li>
+<li><code>privileged: true</code> retire presque toutes les barrières.</li>
+<li>Bonne base : non root, <code>drop: ["ALL"]</code>, <code>RuntimeDefault</code>, limits.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Namespaces et cgroups</span> ont été vus en KCNA (Containerization). Ces réglages se retrouvent dans le <code>securityContext</code> (1.6), sont exigés par les <strong>Pod Security Standards</strong> (3.1) et leur absence fait l'<strong>escalade de privilèges</strong> (4.7).</p></div>
+</main>
+</body>
+</html>

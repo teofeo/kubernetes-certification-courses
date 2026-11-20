@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enquêtes applicatives · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/02-debugging/03-enquetes-applicatives"></script>
+</head>
+<body>
+<main class="content">
+<h1>Enquêtes applicatives</h1>
+<p class="lead">Trois bugs où Kubernetes affiche « tout va bien ». À toi de trouver l'outil et la cause avant de lire la solution.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le décor</span>
+<p>Semaine de lancement de la nouvelle carte d'hiver. Tous les Pods sont <code>Running</code> et <code>Ready</code>… et pourtant, trois problèmes remontent du support client.</p>
+</div>
+
+<h2>🕵️ Enquête A : la recette qui ne marche que sur le portable</h2>
+<p>En recette, le <code>front</code> affiche « Service indisponible » sur la page de suivi de commande. Sur le portable de Malik, tout marche.</p>
+<pre><code class="sh">
+$ kubectl logs -n recette deploy/front --tail=5
+ERROR GET http://livraison:8080/suivi → getaddrinfo ENOTFOUND livraison
+$ kubectl get svc -A | grep livraison
+cloudpizza   livraison   ClusterIP   10.96.12.40   8080/TCP
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Outil :</strong> <code>logs</code>, puis <code>get svc -A</code>.</p>
+<p><strong>Cause :</strong> le Service <code>livraison</code> n'existe que dans le namespace <code>cloudpizza</code>. Depuis <code>recette</code>, le nom court <code>livraison</code> ne se résout pas.</p>
+<p><strong>Correction :</strong> déployer <code>livraison</code> en recette, ou configurer l'URL <code>http://livraison.cloudpizza:8080</code> dans le ConfigMap de recette (en sachant qu'on mélange alors les environnements).</p></details>
+
+<h2>🕵️ Enquête B : la page lente</h2>
+<p>La page « Mes commandes » met 8 secondes à s'afficher. L'Ingress, le front ou l'API ? Malik veut isoler le coupable.</p>
+<pre><code class="sh">
+$ kubectl port-forward svc/commandes 8080:80
+$ time curl -s localhost:8080/api/v1/clients/42/commandes > /dev/null
+real    7.9s                                        # l'API seule est déjà lente : le front est innocent
+$ kubectl logs deploy/commandes | grep "clients/42"
+INFO requête SQL 7812 ms : SELECT * FROM commandes WHERE client_id=42   # 🎯
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Outil :</strong> <code>port-forward</code> pour tester l'API en isolant les couches, puis les <code>logs</code>.</p>
+<p><strong>Cause :</strong> une requête SQL sans index sur <code>client_id</code>, depuis que la table a grossi.</p>
+<p><strong>Correction :</strong> ajouter l'index (via une migration lancée par un <strong>Job</strong>). À l'avenir, le <strong>tracing distribué</strong> montrera directement quelle étape est lente (domaine 4).</p></details>
+
+<h2>🕵️ Enquête C : le paiement muet</h2>
+<p>Le <code>paiement</code> (image distroless) renvoie des erreurs 502 pour certaines cartes. Ses logs ne disent rien d'utile, et <code>exec -- sh</code> échoue.</p>
+<pre><code class="sh">
+$ kubectl debug -it paiement-8f4c… --image=nicolaka/netshoot --target=app
+~ # curl -v https://api.banque.example/v2/autorisations
+* SSL certificate problem: certificate has expired          # 🎯
+~ # date
+Thu Nov 19 19:40:02 UTC 2026
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Outil :</strong> un <strong>conteneur éphémère</strong> avec des outils réseau, dans le même réseau que l'application.</p>
+<p><strong>Cause :</strong> le certificat d'autorité utilisé pour vérifier la banque, intégré à l'image, a expiré.</p>
+<p><strong>Correction :</strong> mettre à jour les certificats dans l'image (ou les monter depuis un Secret ou un ConfigMap), reconstruire via la CI, déployer via GitOps. Et améliorer les logs : une erreur TLS doit être loggée clairement.</p></details>
+
+<div class="box retenir"><span class="box-title">📌 À retenir : quel outil pour quelle question ?</span>
+<div class="table-wrap"><table>
+<tr><th>Question</th><th>Outil</th></tr>
+<tr><td>Que dit l'application ?</td><td><code>kubectl logs</code> (<code>-f</code>, <code>-l</code>, <code>--previous</code>)</td></tr>
+<tr><td>Quelle configuration voit-elle vraiment ?</td><td><code>kubectl exec … -- env</code>, <code>cat</code> des fichiers montés</td></tr>
+<tr><td>Est-ce l'application ou ce qu'il y a devant ?</td><td><code>kubectl port-forward</code> (pod, deploy ou svc)</td></tr>
+<tr><td>Pas de shell dans l'image ?</td><td><code>kubectl debug</code> (conteneur éphémère)</td></tr>
+<tr><td>Le problème vient-il du node ?</td><td><code>kubectl debug node/…</code></td></tr>
+</table></div></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le DNS entre namespaces <span class="spiral">🔁 DNS</span>, les Jobs de migration <span class="spiral">🔁 Job et CronJob</span>, la CI et le GitOps <span class="spiral">🔁 Application Delivery</span>… 🎉 Fin du <strong>domaine 3</strong> ! L'enquête B montre une limite : avec 8 services, les logs ne suffisent plus à savoir <em>où</em> le temps est perdu. Il faut une vision d'ensemble. C'est le domaine 4 : <strong>architecture et observabilité</strong>. Envie de mener l'enquête toi-même, étape par étape ? Essaie les <a href="../../../cloudpizza/enquetes.html">enquêtes interactives</a>.</p></div>
+</main>
+</body>
+</html>

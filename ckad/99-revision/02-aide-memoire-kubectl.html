@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'aide-mémoire kubectl · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/99-revision/02-aide-memoire-kubectl"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Révision</span></div>
+<h1>L'aide-mémoire kubectl</h1>
+<p class="lead">Les commandes de la CKAD, rangées par besoin. À relire la veille de l'examen, et à garder ouverte pendant les quiz « tape la commande ».</p>
+
+<div class="box clavier"><span class="box-title">⌨️ Les 5 premières minutes de l'examen</span>
+<pre><code class="sh">
+alias k=kubectl                              # déjà présent sur les hôtes
+export do="--dry-run=client -o yaml"         # k create deploy x --image=y $do &gt; x.yaml
+export now="--force --grace-period=0"        # k delete pod x $now
+echo 'set expandtab tabstop=2 shiftwidth=2' &gt;&gt; ~/.vimrc
+k config set-context --current --namespace=&lt;ns&gt;   # à chaque tâche qui change de namespace
+</code></pre></div>
+
+<h2>Générer du YAML</h2>
+<div class="table-wrap"><table>
+<tr><th>Ressource</th><th>Commande</th></tr>
+<tr><td>Pod</td><td><code>k run p --image=img --port=8080 --labels=a=b --env=K=V $do [--command] -- cmd args</code></td></tr>
+<tr><td>Deployment</td><td><code>k create deploy d --image=img --replicas=3 --port=8080 $do</code></td></tr>
+<tr><td>Job / CronJob</td><td><code>k create job j --image=img $do -- cmd</code> · <code>k create cronjob c --image=img --schedule="0 3 * * *" $do -- cmd</code></td></tr>
+<tr><td>Service</td><td><code>k expose deploy d --port=80 --target-port=8080 [--type=NodePort] [--name=s]</code></td></tr>
+<tr><td>Ingress</td><td><code>k create ingress i --class=c --rule="host/path*=svc:80,tls=secret"</code></td></tr>
+<tr><td>ConfigMap</td><td><code>k create cm c --from-literal=K=V --from-file=cle=fichier --from-env-file=f.env</code></td></tr>
+<tr><td>Secret</td><td><code>k create secret generic s --from-literal=K=V</code> · <code>tls s --cert --key</code> · <code>docker-registry s --docker-server --docker-username --docker-password</code></td></tr>
+<tr><td>ServiceAccount, Role, RoleBinding</td><td><code>k create sa x</code> · <code>k create role r --verb=get,list --resource=pods</code> · <code>k create rolebinding rb --role=r --serviceaccount=ns:sa</code></td></tr>
+<tr><td>Quota</td><td><code>k create quota q --hard=pods=10,requests.cpu=2,limits.memory=4Gi</code></td></tr>
+<tr><td>Jeton</td><td><code>k create token sa --duration=1h</code></td></tr>
+</table></div>
+
+<h2>Modifier en place</h2>
+<div class="table-wrap"><table>
+<tr><th>Besoin</th><th>Commande</th></tr>
+<tr><td>Image</td><td><code>k set image deploy/d conteneur=img:tag</code></td></tr>
+<tr><td>Variables</td><td><code>k set env deploy/d K=V</code> · <code>--from=configmap/c</code> · <code>--from=secret/s</code></td></tr>
+<tr><td>Ressources</td><td><code>k set resources deploy/d -c c --requests=cpu=100m,memory=128Mi --limits=memory=256Mi</code></td></tr>
+<tr><td>ServiceAccount</td><td><code>k set serviceaccount deploy d sa</code></td></tr>
+<tr><td>Réplicas</td><td><code>k scale deploy d --replicas=5</code></td></tr>
+<tr><td>Labels, annotations</td><td><code>k label pod p a=b [--overwrite]</code> · <code>k annotate deploy d k=v</code> (et <code>a-</code> pour retirer)</td></tr>
+<tr><td>Patch</td><td><code>k patch deploy d -p '{"spec":{"replicas":3}}'</code> · <code>--type=json -p '[{"op":"add",…}]'</code></td></tr>
+<tr><td>Recréer un Pod modifié</td><td><code>k get pod p -o yaml &gt; p.yaml</code> → éditer → <code>k replace --force -f p.yaml</code></td></tr>
+</table></div>
+
+<h2>Déployer</h2>
+<div class="table-wrap"><table>
+<tr><th>Besoin</th><th>Commande</th></tr>
+<tr><td>Suivre, historique</td><td><code>k rollout status deploy/d</code> · <code>k rollout history deploy/d [--revision=2]</code></td></tr>
+<tr><td>Revenir</td><td><code>k rollout undo deploy/d [--to-revision=2]</code></td></tr>
+<tr><td>Pause, reprise, relance</td><td><code>k rollout pause|resume|restart deploy/d</code></td></tr>
+<tr><td>Helm</td><td><code>helm repo add|update</code> · <code>helm search repo x --versions</code> · <code>helm show values chart</code> · <code>helm install rel chart -n ns --create-namespace --set k=v -f v.yaml --version 1.2.3</code> · <code>helm upgrade rel chart --reuse-values</code> · <code>helm history|rollback rel N</code> · <code>helm list -A</code> · <code>helm uninstall rel</code></td></tr>
+<tr><td>Kustomize</td><td><code>k kustomize dir</code> · <code>k apply -k dir</code> · <code>k diff -k dir</code></td></tr>
+</table></div>
+
+<h2>Observer et déboguer</h2>
+<div class="table-wrap"><table>
+<tr><th>Besoin</th><th>Commande</th></tr>
+<tr><td>État</td><td><code>k get po -o wide --show-labels -L app -w</code> · <code>k get po -A | grep -v Running</code></td></tr>
+<tr><td>Extraire</td><td><code>-o jsonpath='{.items[*].metadata.name}'</code> · <code>-o custom-columns=N:.metadata.name</code> · <code>--sort-by=.metadata.creationTimestamp</code></td></tr>
+<tr><td>Événements</td><td><code>k events --types=Warning</code> · <code>k get events --sort-by=.lastTimestamp</code> · <code>k describe &lt;x&gt;</code></td></tr>
+<tr><td>Consommation</td><td><code>k top pod --containers --sort-by=memory</code> · <code>k top node</code></td></tr>
+<tr><td>Logs</td><td><code>k logs p -c c [--previous] [-f] [--tail=20] [--since=1h]</code> · <code>k logs -l app=x --prefix --all-containers</code></td></tr>
+<tr><td>Entrer</td><td><code>k exec -it p -c c -- sh</code> · <code>k debug -it p --image=busybox:1.36 --target=c</code> · <code>k debug p --copy-to=p2 --container=c -- sleep 3600</code> · <code>k debug node/n -it --image=busybox:1.36</code></td></tr>
+<tr><td>Réseau</td><td><code>k run t --rm -it --image=busybox:1.36 --labels=a=b -n ns -- wget -qO- --timeout=2 http://svc.ns</code> · <code>k port-forward deploy/d 8080:8080</code> · <code>k get endpointslices -l kubernetes.io/service-name=svc</code></td></tr>
+<tr><td>Droits</td><td><code>k auth can-i verbe ressource -n ns --as=system:serviceaccount:ns:sa</code> · <code>k auth can-i --list</code> · <code>k auth whoami</code></td></tr>
+<tr><td>API</td><td><code>k explain ressource.champ --recursive</code> · <code>k api-resources [--api-group=g]</code> · <code>k api-versions</code> · <code>k get crd</code></td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ À ne jamais oublier</span>
+<ul>
+<li>L'hôte (<code>ssh</code>) et le namespace (<code>-n</code>) de chaque tâche.</li>
+<li>Vérifier après chaque modification : <code>get</code>, <code>describe</code>, <code>rollout status</code>.</li>
+<li>Les fichiers demandés (<code>/opt/course/…</code>) <strong>et</strong> les ressources : les deux sont notés.</li>
+</ul></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoscaling : HPA, VPA, Cluster Autoscaler · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/04-scheduling/05-autoscaling-hpa-vpa-ca"></script>
+</head>
+<body>
+<main class="content">
+<h1>Autoscaling : HPA, VPA, Cluster Autoscaler</h1>
+<p class="lead">Grandir quand la foule arrive, rétrécir quand elle repart, sans que personne n'ait à se réveiller. Trois mécanismes, trois niveaux.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Revanche du match de la finale. Cette fois, Sofia veut que le cluster <strong>s'adapte tout seul</strong> : plus de copies de <code>commandes</code> à la mi-temps, et plus de nodes si nécessaire. Puis tout redescend à minuit, pour ne pas payer pour rien.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois niveaux</span>
+<ul>
+<li><strong>HPA</strong> (<em>Horizontal Pod Autoscaler</em>) : ajuste le <strong>nombre de Pods</strong> (les répliques) selon une métrique, souvent le CPU. C'est une mise à l'échelle <strong>horizontale</strong> : plus de copies.</li>
+<li><strong>VPA</strong> (<em>Vertical Pod Autoscaler</em>) : ajuste la <strong>taille des Pods</strong> (leurs requests et limits) selon leur consommation réelle. C'est une mise à l'échelle <strong>verticale</strong> : des copies plus grosses.</li>
+<li><strong>Cluster Autoscaler</strong> (ou Karpenter) : ajuste le <strong>nombre de nodes</strong>. Il ajoute un node quand des Pods restent <code>Pending</code> faute de place, et en retire quand des nodes sont sous-utilisés.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma : les trois étages</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="HPA, VPA et Cluster Autoscaler">
+  <rect class="cp" x="20" y="20" width="200" height="60" rx="10"/><text class="t tb" x="120" y="45">HPA</text><text class="t ts" x="120" y="65">plus de Pods ↔</text>
+  <rect class="pu" x="240" y="20" width="200" height="60" rx="10"/><text class="t tb" x="340" y="45">VPA</text><text class="t ts" x="340" y="65">des Pods plus gros ↕</text>
+  <rect class="nd" x="460" y="20" width="200" height="60" rx="10"/><text class="t tb" x="560" y="45">Cluster Autoscaler</text><text class="t ts" x="560" y="65">plus de nodes</text>
+  <rect class="pd" x="40" y="120" width="40" height="40" rx="5"/><rect class="pd" x="90" y="120" width="40" height="40" rx="5"/><rect class="pd" x="140" y="120" width="40" height="40" rx="5" style="stroke-dasharray:4 3"/>
+  <text class="t ts" x="120" y="185">3 → 5 répliques</text>
+  <rect class="pd" x="300" y="130" width="30" height="30" rx="5"/><path class="ln" d="M338,145 H356"/><rect class="pd" x="362" y="112" width="48" height="48" rx="5"/>
+  <text class="t ts" x="340" y="185">250m → 500m CPU</text>
+  <rect class="nd" x="485" y="115" width="60" height="50" rx="6"/><rect class="nd" x="555" y="115" width="60" height="50" rx="6" style="stroke-dasharray:4 3"/>
+  <text class="t ts" x="560" y="185">2 → 3 nodes</text>
+  <text class="t ts" x="340" y="228">Le HPA crée des Pods → s'ils restent Pending, le Cluster Autoscaler ajoute un node.</text>
+</svg>
+<figcaption>Les étages travaillent ensemble : les Pods d'abord, l'infrastructure ensuite.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : un HPA</h2>
+<pre><code class="yaml">
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: commandes
+spec:
+  scaleTargetRef:                    # ce qu'on met à l'échelle
+    apiVersion: apps/v1
+    kind: Deployment
+    name: commandes
+  minReplicas: 3                     # jamais moins de 3 (haute disponibilité)
+  maxReplicas: 20                    # jamais plus de 20 (garde-fou budgétaire)
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70       # vise 70 % du CPU *demandé* (requests) en moyenne
+</code></pre>
+<pre><code class="sh">
+$ kubectl get hpa
+NAME        REFERENCE              TARGETS   MINPODS   MAXPODS   REPLICAS
+commandes   Deployment/commandes   142%/70%  3         20        6     # en pleine mi-temps
+</code></pre>
+<p>Pour fonctionner, le HPA a besoin de <strong>métriques</strong>, fournies par le <strong>metrics-server</strong> (CPU et mémoire). Pour des métriques métier (nombre de commandes en attente…), on passe par un adaptateur, par exemple Prometheus Adapter.</p>
+
+<h2>Et l'autoscaling piloté par les événements ?</h2>
+<p><strong>KEDA</strong> (<em>Kubernetes Event-Driven Autoscaling</em>, projet gradué de la CNCF) met à l'échelle selon des <strong>événements externes</strong> : la longueur d'une file de messages, un nombre de requêtes… Il sait aussi descendre <strong>jusqu'à zéro Pod</strong> quand il n'y a rien à faire. Le service <code>cuisine</code>, qui traite une file de tickets, en est un candidat idéal.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Horizontal = nombre de Pods. Vertical = taille des Pods.</strong> L'examen adore cette confusion.</li>
+<li><strong>Le HPA basé sur le CPU exige des requests</strong> : l'utilisation est calculée en pourcentage de la request.</li>
+<li><strong>Le Cluster Autoscaler n'ajoute pas de Pods</strong> : il ajoute des nodes, en réaction à des Pods <code>Pending</code>.</li>
+<li>Ne pas faire piloter <strong>la même métrique</strong> (le CPU) par un HPA et un VPA sur le même workload : ils se contredisent.</li>
+<li>Le HPA standard ne descend pas sous 1 réplique. Pour descendre à zéro, on utilise KEDA ou une plateforme serverless.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>HPA</strong> : nombre de Pods selon des métriques (metrics-server). Bornes <code>minReplicas</code> et <code>maxReplicas</code>.</li>
+<li><strong>VPA</strong> : ajuste les requests et limits des Pods.</li>
+<li><strong>Cluster Autoscaler</strong> / Karpenter : ajoute ou retire des nodes (Pods Pending → nouveau node).</li>
+<li><strong>KEDA</strong> : autoscaling piloté par événements, jusqu'à zéro.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les requests <span class="spiral">🔁 page 2</span> servent à la fois au scheduler et au HPA. Les métriques reviendront en <span class="spiral">🔁 Observability</span>, avec Prometheus, et la mise à zéro en <span class="spiral">🔁 Serverless</span>. 🎉 Tu as terminé le <strong>domaine 1</strong> : 44 % de l'examen ! Fais le quiz Scheduling, puis on passe à l'orchestration.</p></div>
+</main>
+</body>
+</html>

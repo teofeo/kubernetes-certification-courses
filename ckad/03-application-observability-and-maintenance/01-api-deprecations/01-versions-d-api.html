@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Versions d'API et dépréciations · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/01-api-deprecations/01-versions-d-api"></script>
+</head>
+<body>
+<main class="content">
+<h1>Versions d'API et dépréciations</h1>
+<p class="lead">Chaque ressource a une version d'API (<code>apps/v1</code>, <code>networking.k8s.io/v1</code>…). Les versions alpha et beta disparaissent un jour ; un manifeste qui les utilise sera refusé après la mise à jour du cluster.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade prépare la mise à jour du cluster. En appliquant le dépôt, des avertissements jaunes apparaissent : « … is deprecated in v1.x+, unavailable in v1.y+ ». Nora : « Ce sont juste des avertissements ? » Jade : « Aujourd'hui. Demain, ce sont des erreurs. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : alpha, beta, stable, et des délais</span>
+<ul>
+<li><strong>Alpha</strong> (<code>v1alpha1</code>) : désactivée par défaut, peut disparaître à tout moment.</li>
+<li><strong>Beta</strong> (<code>v1beta1</code>) : après dépréciation, gardée au moins 9 mois ou 3 versions mineures (le plus long des deux).</li>
+<li><strong>Stable / GA</strong> (<code>v1</code>, <code>v2</code>) : pas retirée au sein de la version majeure de Kubernetes.</li>
+<li>L'API server prévient : en-tête d'avertissement à chaque requête vers une version dépréciée.</li>
+<li>Exemples historiques : <code>extensions/v1beta1</code> (Deployments, Ingress), <code>batch/v1beta1</code> CronJob (retirée en 1.25), <code>policy/v1beta1</code> PodDisruptionBudget (1.25), <code>autoscaling/v2beta2</code> HPA (1.26).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Cycle de vie d'une version d'API">
+  <rect class="rd" x="10" y="40" width="150" height="60" rx="8"/><text class="t tb" x="85" y="64">v1alpha1</text><text class="t ts" x="85" y="82">désactivée par défaut</text>
+  <rect class="pd" x="190" y="40" width="150" height="60" rx="8"/><text class="t tb" x="265" y="64">v1beta1</text><text class="t ts" x="265" y="82">testée, peut changer</text>
+  <rect class="nd" x="370" y="40" width="150" height="60" rx="8"/><text class="t tb" x="445" y="64">v1 (GA)</text><text class="t ts" x="445" y="82">stable</text>
+  <rect class="gr" x="550" y="40" width="120" height="60" rx="8"/><text class="t ts" x="610" y="64">beta dépréciée</text><text class="t ts" x="610" y="82">puis retirée</text>
+  <path class="ln" d="M160,70 H187"/><path class="ln" d="M340,70 H367"/><path class="lnd" d="M340,60 C420,10 540,10 600,37"/>
+  <text class="t ts" x="470" y="20">≥ 9 mois ou 3 versions</text>
+  <text class="t ts" x="340" y="130">Après le retrait, l'API server refuse les manifestes qui utilisent l'ancienne version.</text>
+</svg>
+<figcaption>Une version beta dépréciée a un compte à rebours : il faut migrer avant son retrait.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k apply -f vieux-cronjob.yaml
+error: resource mapping not found for name: "expiration" namespace: "fidelite" from "vieux-cronjob.yaml":
+no matches for kind "CronJob" in version "batch/v1beta1"
+$ k api-resources | grep -i cronjob
+cronjobs        cj        batch/v1        true         CronJob
+$ k api-versions | grep -E "^batch|^autoscaling"
+autoscaling/v1
+autoscaling/v2
+batch/v1
+$ k explain cronjob | head -3
+GROUP:      batch
+KIND:       CronJob
+VERSION:    v1
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k api-resources --api-group=networking.k8s.io     # versions servies d'un groupe
+$ k explain ingress --api-version=networking.k8s.io/v1
+$ k get --raw /metrics 2&gt;/dev/null | grep apiserver_requested_deprecated_apis   # (admin) qui utilise encore une API dépréciée
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (3 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite</div>
+<p>Écris dans <code>/opt/course/22/versions.txt</code> la version d'API à utiliser aujourd'hui pour chacune de ces ressources : CronJob, HorizontalPodAutoscaler, Ingress, PodDisruptionBudget.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k api-resources | grep -E "^cronjobs|^horizontalpodautoscalers|^ingresses|^poddisruptionbudgets"
+$ cat &gt; /opt/course/22/versions.txt &lt;&lt;EOF
+CronJob batch/v1
+HorizontalPodAutoscaler autoscaling/v2
+Ingress networking.k8s.io/v1
+PodDisruptionBudget policy/v1
+EOF
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Ignorer les avertissements « deprecated » : ils deviennent des erreurs à la mise à jour suivante.</li>
+<li>Croire que changer seulement la ligne <code>apiVersion</code> suffit : des champs changent parfois de forme.</li>
+<li>Un chart Helm ou un overlay ancien peut contenir des API retirées.</li>
+<li>Les objets déjà stockés dans etcd sont convertis par l'API server ; ce sont les <strong>manifestes</strong> qu'il faut migrer.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>alpha (à tout moment), beta (≥ 9 mois / 3 versions après dépréciation), GA (stable).</li>
+<li><code>api-resources</code>, <code>api-versions</code>, <code>explain</code> donnent les versions servies.</li>
+<li>Avertissement « deprecated » = migrer maintenant.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le rythme des versions de Kubernetes : <span class="spiral">🔁 KCNA (versions et cycle de vie)</span>. Page suivante : migrer concrètement un manifeste.</p></div>
+</main>
+</body>
+</html>

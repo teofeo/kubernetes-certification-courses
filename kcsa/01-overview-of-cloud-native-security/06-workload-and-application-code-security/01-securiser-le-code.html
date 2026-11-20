@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sécuriser le code de l'application · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/06-workload-and-application-code-security/01-securiser-le-code"></script>
+</head>
+<body>
+<main class="content">
+<h1>Sécuriser le code de l'application</h1>
+<p class="lead">La couche la plus intérieure des 4C. Kubernetes ne peut pas corriger une injection SQL : c'est au code de se défendre, et au pipeline de vérifier qu'il le fait.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La faille de <code>livraison</code> venait d'une bibliothèque de parsing d'adresses, vieille de deux ans, jamais mise à jour. Un correctif existait depuis six mois. Personne ne l'avait vu passer.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : vérifier le code à chaque étape</span>
+<ul>
+<li><strong>SAST</strong> (<em>Static Application Security Testing</em>) : analyse du code source <strong>sans l'exécuter</strong> (injections, mauvaises pratiques).</li>
+<li><strong>SCA</strong> (<em>Software Composition Analysis</em>) : inventaire et vérification des <strong>dépendances</strong> (bibliothèques vulnérables, licences).</li>
+<li><strong>DAST</strong> (<em>Dynamic</em>) : attaque de l'application <strong>en fonctionnement</strong>, de l'extérieur.</li>
+<li><strong>Détection de secrets</strong> : empêcher qu'un mot de passe ou une clé ne soit commité.</li>
+<li><strong>Bonnes pratiques</strong> : valider toutes les entrées, chiffrer les échanges (TLS), journaliser sans données sensibles, s'appuyer sur l'<strong>OWASP Top 10</strong>.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Contrôles de sécurité du code dans le pipeline">
+  <rect class="gr" x="10" y="50" width="110" height="56" rx="10"/><text class="t tb" x="65" y="74">commit</text><text class="t ts" x="65" y="92">pre-commit</text>
+  <rect class="cp" x="150" y="50" width="120" height="56" rx="10"/><text class="t tb" x="210" y="74">SAST</text><text class="t ts" x="210" y="92">code source</text>
+  <rect class="cp" x="290" y="50" width="120" height="56" rx="10"/><text class="t tb" x="350" y="74">SCA</text><text class="t ts" x="350" y="92">dépendances</text>
+  <rect class="pu" x="430" y="50" width="110" height="56" rx="10"/><text class="t tb" x="485" y="74">image</text><text class="t ts" x="485" y="92">scan</text>
+  <rect class="nd" x="560" y="50" width="110" height="56" rx="10"/><text class="t tb" x="615" y="74">DAST</text><text class="t ts" x="615" y="92">app lancée</text>
+  <path class="ln" d="M120,78 H146"/><path class="ln" d="M270,78 H286"/><path class="ln" d="M410,78 H426"/><path class="ln" d="M540,78 H556"/>
+  <text class="t ts" x="65" y="130">secrets détectés</text><text class="t ts" x="280" y="130">sans exécuter le code</text><text class="t ts" x="615" y="130">en exécutant</text>
+</svg>
+<figcaption>Statique d'abord (rapide, tôt), dynamique ensuite (réaliste).</figcaption>
+</figure>
+
+<h2>Les risques du code et leurs parades</h2>
+<div class="table-wrap"><table>
+<tr><th>Risque</th><th>Parade</th></tr>
+<tr><td>Dépendance vulnérable</td><td>SCA dans la CI, mises à jour automatiques (Dependabot, Renovate), SBOM</td></tr>
+<tr><td>Injection (SQL, commande)</td><td>Requêtes paramétrées, validation des entrées, SAST</td></tr>
+<tr><td>Secret dans le code ou dans Git</td><td>Détection de secrets (gitleaks…), Secrets injectés au runtime, rotation si fuite</td></tr>
+<tr><td>Trafic en clair entre services</td><td>TLS, ou mTLS via un service mesh</td></tr>
+<tr><td>Logs contenant des données sensibles</td><td>Masquer mots de passe, jetons, données personnelles</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : une étape de CI</h2>
+<pre><code class="yaml">
+# extrait de pipeline (syntaxe générique)
+steps:
+- name: secrets
+  run: gitleaks detect --source .           # bloque si une clé est commitée
+- name: dependances
+  run: trivy fs --scanners vuln --exit-code 1 --severity CRITICAL .   # SCA
+- name: sast
+  run: semgrep --config p/owasp-top-ten --error                          # SAST
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>SAST = sans exécuter</strong> (code source) ; <strong>DAST = en exécutant</strong> (application lancée). Question classique.</li>
+<li>Un secret commité puis supprimé reste dans l'<strong>historique Git</strong> : il faut le considérer comme compromis et le <strong>changer</strong>.</li>
+<li>Kubernetes ne protège pas contre une faille logique de l'application : il ne peut que <strong>limiter les dégâts</strong> (moindre privilège, isolation).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>SAST (statique), SCA (dépendances), DAST (dynamique), détection de secrets.</li>
+<li>« Shift left » : le plus tôt possible dans le cycle.</li>
+<li>OWASP Top 10 pour les risques applicatifs.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Shift left et DevSecOps</span> ont été évoqués en KCNA. La supply chain (5.1) étend ces vérifications à tout ce qui entre dans le build. La page suivante limite ce qu'un code compromis peut faire, grâce au <code>securityContext</code>.</p></div>
+</main>
+</body>
+</html>

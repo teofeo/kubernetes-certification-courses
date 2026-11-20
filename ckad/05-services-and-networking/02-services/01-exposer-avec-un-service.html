@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exposer avec un Service · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/05-services-and-networking/02-services/01-exposer-avec-un-service"></script>
+</head>
+<body>
+<main class="content">
+<h1>Exposer avec un Service</h1>
+<p class="lead">Un Service donne un nom et une adresse stables à un groupe de Pods. Trois nombres à ne pas confondre : <code>port</code>, <code>targetPort</code>, <code>nodePort</code>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p><code>commandes</code> doit appeler <code>fidelite</code> (port 8080 dans les conteneurs). Malik veut qu'on l'appelle sur le port 80. Et pour une démo au salon de la franchise, Jade veut un accès direct par les nodes. Malik : « <code>kubectl expose</code>, deux fois. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : types et ports</span>
+<ul>
+<li><strong>ClusterIP</strong> (défaut) : une IP interne + un nom DNS. <strong>NodePort</strong> : en plus, un port (30000-32767) ouvert sur chaque node. <strong>LoadBalancer</strong> : en plus, un répartiteur externe du fournisseur. <strong>ExternalName</strong> : un alias DNS vers un nom externe.</li>
+<li><code>port</code> : ce que les clients appellent. <code>targetPort</code> : le port du conteneur (nombre ou <strong>nom</strong> de port). <code>nodePort</code> : le port des nodes.</li>
+<li>Le <code>selector</code> choisit les Pods ; seuls les Pods <strong>Ready</strong> reçoivent du trafic.</li>
+<li><code>kubectl expose</code> reprend le selector de la ressource exposée.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="port, targetPort, nodePort">
+  <rect class="b" x="10" y="20" width="140" height="40" rx="8"/><text class="t ts" x="80" y="45">commandes</text>
+  <rect class="b" x="10" y="100" width="140" height="40" rx="8"/><text class="t ts" x="80" y="125">navigateur (démo)</text>
+  <rect class="cp" x="230" y="20" width="180" height="40" rx="8"/><text class="t ts" x="320" y="38">Service fidelite</text><text class="t ts tm" x="320" y="53">port 80</text>
+  <rect class="nd" x="230" y="100" width="180" height="40" rx="8"/><text class="t ts" x="320" y="118">node w1</text><text class="t ts tm" x="320" y="133">nodePort 30080</text>
+  <rect class="pd" x="500" y="55" width="170" height="50" rx="8"/><text class="t ts" x="585" y="76">Pods fidelite</text><text class="t ts tm" x="585" y="93">targetPort 8080</text>
+  <path class="ln" d="M150,40 H227"/><path class="ln" d="M150,120 H227"/><path class="ln" d="M410,40 L497,70"/><path class="ln" d="M410,120 L497,92"/>
+</svg>
+<figcaption>Client → port (Service) ou nodePort (node) → targetPort (Pod).</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k expose deployment fidelite -n fidelite --port=80 --target-port=8080
+$ k expose deployment fidelite -n fidelite --name=fidelite-demo --type=NodePort --port=80 --target-port=8080
+$ k get svc -n fidelite
+NAME            TYPE        CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE
+fidelite        ClusterIP   10.96.120.7    &lt;none&gt;        80/TCP         10s
+fidelite-demo   NodePort    10.96.31.200   &lt;none&gt;        80:31544/TCP   5s
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Service
+metadata:
+  name: fidelite-demo
+  namespace: fidelite
+spec:
+  type: NodePort
+  selector: { app: fidelite }
+  ports:
+  - name: http
+    port: 80
+    targetPort: http          # nom du port déclaré dans le conteneur (containerPort 8080, name: http)
+    nodePort: 30080           # fixé ; sinon attribué au hasard
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k create service nodeport fidelite-demo --tcp=80:8080 --node-port=30080 -n fidelite   # selector app=fidelite-demo !
+$ k run test --image=nginx:1.27 --port=80 --expose -n fidelite    # Pod + Service ClusterIP en une commande
+$ k get svc fidelite -n fidelite -o yaml | grep -A6 ports
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Expose le Deployment <code>campagnes</code> (conteneurs sur le port 9090) par un Service <code>campagnes-np</code> de type NodePort, joignable sur le port 9090 dans le cluster et sur le port <code>30090</code> des nodes.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k expose deployment campagnes -n fidelite --name=campagnes-np --type=NodePort --port=9090 --target-port=9090 $do &gt; s.yaml
+$ vim s.yaml          # ajouter nodePort: 30090 sous ports
+$ k apply -f s.yaml
+$ k get svc campagnes-np -n fidelite      # 9090:30090/TCP
+</code></pre>
+<p><code>expose</code> n'a pas d'option pour fixer le nodePort : on génère, puis on ajoute le champ.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>kubectl create service</code> met le selector <code>app=&lt;nom du service&gt;</code> : souvent faux. <code>expose</code> reprend le bon selector.</li>
+<li><code>targetPort</code> oublié : il vaut <code>port</code>.</li>
+<li>nodePort hors de la plage 30000-32767 : refusé.</li>
+<li>Exposer un Pod (pas un Deployment) : le Service suit les labels de ce Pod seulement.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>ClusterIP ⊂ NodePort ⊂ LoadBalancer ; ExternalName = alias DNS.</li>
+<li>port (client) → targetPort (conteneur, nombre ou nom) ; nodePort (node).</li>
+<li><code>kubectl expose … --port --target-port [--type] [--name]</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les types de Services : <span class="spiral">🔁 KCNA (Services)</span>. Page suivante : comment un client trouve le Service (DNS) et comment le Service trouve ses Pods (EndpointSlices).</p></div>
+</main>
+</body>
+</html>

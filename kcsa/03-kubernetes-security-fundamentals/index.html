@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 3 : Kubernetes Security Fundamentals · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCSA · Domaine 3</span><span class="badge muted">22 % de l'examen</span></div>
+<h1>Domaine 3 : Kubernetes Security Fundamentals</h1>
+<p class="lead">Les mécanismes de sécurité <strong>natifs</strong> de Kubernetes. On les lit avant le domaine 2, car durcir chaque composant consiste surtout à bien régler ces mécanismes.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p>Inès reprend l'incident : « Un jeton volé, des droits trop larges, des Secrets lisibles, un Pod privilégié accepté, un réseau ouvert, et aucune trace exploitable. Six mécanismes natifs auraient suffi. On les met en place un par un. »</p>
+</div>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>Authentication (3.3)</strong> : qui parle à l'API, ServiceAccounts et tokens.</li>
+<li><strong>Authorization (3.4)</strong> : les modes d'autorisation, RBAC au moindre privilège.</li>
+<li><strong>Secrets (3.5)</strong> : ce qu'un Secret protège vraiment, chiffrement et gestionnaires externes.</li>
+<li><strong>Pod Security Standards (3.1)</strong> : les trois profils.</li>
+<li><strong>Pod Security Admissions (3.2)</strong> : comment les faire respecter.</li>
+<li><strong>Isolation and Segmentation (3.6)</strong> : multi-tenance, quotas, nodes dédiés.</li>
+<li><strong>Network Policy (3.8)</strong> : default deny, ingress, egress, pièges.</li>
+<li><strong>Audit Logging (3.7)</strong> : garder la trace de tout.</li>
+</ol>
+
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

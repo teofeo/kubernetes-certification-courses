@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les modes d'autorisation · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/02-authorization/01-modes-d-autorisation"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les modes d'autorisation</h1>
+<p class="lead">Une fois l'identité connue, l'API server demande : « a-t-elle le droit de faire <em>ce verbe</em> sur <em>cette ressource</em> ? ». Plusieurs <strong>autorisateurs</strong> peuvent répondre, dans l'ordre configuré.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade lit la ligne de commande de l'API server : <code>--authorization-mode=Node,RBAC</code>. Inès explique : « Deux autorisateurs. Le premier ne s'occupe que des kubelets, le second de tout le reste. Le jour où tu vois <code>AlwaysAllow</code> ici, c'est que le cluster n'a plus de serrure. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : une chaîne d'autorisateurs</span>
+<p>Chaque autorisateur répond <strong>autorisé</strong>, <strong>refusé</strong> ou <strong>pas d'avis</strong>. Le premier qui autorise (ou refuse explicitement) décide. Si personne n'autorise, la requête est refusée (403).</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Chaîne d'autorisateurs Node puis RBAC">
+  <rect class="gr" x="10" y="60" width="140" height="60" rx="10"/><text class="t tb" x="80" y="86">requête</text><text class="t ts" x="80" y="104">jade · delete pods</text>
+  <rect class="cp" x="200" y="60" width="130" height="60" rx="10"/><text class="t tb" x="265" y="86">Node</text><text class="t ts" x="265" y="104">kubelets seulement</text>
+  <rect class="cp" x="380" y="60" width="130" height="60" rx="10"/><text class="t tb" x="445" y="86">RBAC</text><text class="t ts" x="445" y="104">Roles, Bindings</text>
+  <rect class="nd" x="560" y="20" width="110" height="50" rx="10"/><text class="t tb" x="615" y="50">✅ autorisé</text>
+  <rect class="rd" x="560" y="110" width="110" height="50" rx="10"/><text class="t tb" x="615" y="140">⛔ 403</text>
+  <path class="ln" d="M150,90 H196"/><path class="ln" d="M330,90 H376"/><text class="t ts" x="355" y="80">pas d'avis</text>
+  <path class="lng" d="M510,80 C535,80 535,45 556,45"/><path class="lnr" d="M510,100 C535,100 535,135 556,135"/>
+  <text class="t ts" x="340" y="175">Aucun autorisateur ne dit oui → refus par défaut.</text>
+</svg>
+<figcaption>Tout ce qui n'est pas explicitement permis est refusé.</figcaption>
+</figure>
+
+<h2>Les modes disponibles</h2>
+<div class="table-wrap"><table>
+<tr><th>Mode</th><th>Rôle</th><th>En production ?</th></tr>
+<tr><td><strong>RBAC</strong></td><td>Rôles et liaisons stockés comme objets Kubernetes</td><td>Oui, le standard</td></tr>
+<tr><td><strong>Node</strong></td><td>Limite chaque kubelet aux objets liés à ses propres Pods</td><td>Oui, avec le contrôleur d'admission NodeRestriction</td></tr>
+<tr><td><strong>Webhook</strong></td><td>Délègue la décision à un service externe (SubjectAccessReview)</td><td>Oui, pour des besoins particuliers ; utilisé aussi par le kubelet</td></tr>
+<tr><td>ABAC</td><td>Politiques dans un fichier statique de l'API server</td><td>Ancien, difficile à maintenir (redémarrage à chaque changement)</td></tr>
+<tr><td><code>AlwaysAllow</code></td><td>Tout est autorisé</td><td><strong>Jamais</strong></td></tr>
+<tr><td><code>AlwaysDeny</code></td><td>Tout est refusé</td><td>Tests uniquement</td></tr>
+</table></div>
+
+<h2>Ce que contient une décision RBAC</h2>
+<p>Une requête est décrite par des <strong>attributs</strong> : l'utilisateur et ses groupes, le <strong>verbe</strong> (<code>get</code>, <code>list</code>, <code>watch</code>, <code>create</code>, <code>update</code>, <code>patch</code>, <code>delete</code>…), le <strong>groupe d'API</strong>, la <strong>ressource</strong> (et sous-ressource comme <code>pods/exec</code>), le <strong>namespace</strong> et éventuellement le <strong>nom</strong> de l'objet.</p>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl auth can-i list secrets -n cloudpizza --as system:serviceaccount:cloudpizza:livraison
+yes                                  # 😱 c'était le cas avant l'incident
+
+$ kubectl auth can-i --list --as jade -n cloudpizza   # tout ce que jade peut faire ici
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>RBAC n'a pas de règle de refus</strong> : il ne fait qu'autoriser. Le refus vient de l'absence d'autorisation.</li>
+<li>Le groupe <code>system:masters</code> <strong>contourne</strong> l'autorisation : ses membres ont tous les droits, quoi que dise RBAC.</li>
+<li>Le mode <strong>Node</strong> n'est pas pour les humains : il ne concerne que les identités <code>system:node:&lt;nom&gt;</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Recommandé : <code>--authorization-mode=Node,RBAC</code>.</li>
+<li>Jamais <code>AlwaysAllow</code> ; ABAC est déconseillé.</li>
+<li>Refus par défaut ; <code>kubectl auth can-i</code> pour vérifier.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est la porte ② du <span class="spiral">🔁 parcours d'une requête</span>. Le mode Node est détaillé avec le <strong>kubelet</strong> (2.4). La page suivante applique le moindre privilège à RBAC.</p></div>
+</main>
+</body>
+</html>

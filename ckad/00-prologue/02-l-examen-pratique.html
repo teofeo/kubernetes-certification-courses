@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'examen pratique, mode d'emploi · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/00-prologue/02-l-examen-pratique"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Prologue</span></div>
+<h1>L'examen pratique, mode d'emploi</h1>
+<p class="lead">Un bureau Linux à distance, un terminal, un navigateur limité à quelques sites de documentation, 2 heures et une quinzaine de tâches. Voici comment ça marche, et comment ne pas perdre de points bêtement.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade raconte son examen à Nora : « La première tâche m'a pris 12 minutes parce que j'avais oublié de changer d'hôte. J'ai tout fait sur le mauvais cluster. Ensuite, j'ai appliqué une règle simple : je lis l'encadré de la tâche, je me connecte à l'hôte indiqué, je vérifie le namespace, et seulement après je tape. »</p>
+</div>
+
+<div class="box exam"><span class="box-title">🎓 Ce que disent les pages officielles de la Linux Foundation (novembre 2026)</span>
+<ul>
+<li><strong>Durée</strong> : 2 heures. <strong>Format</strong> : 15 à 20 tâches pratiques (« performance-based »).</li>
+<li><strong>Environnement</strong> : un bureau Linux à distance, ouvert dans le navigateur sécurisé de PSI, surveillé par webcam. L'environnement CKAD tourne actuellement en <strong>Kubernetes v1.37</strong>.</li>
+<li><strong>Chaque tâche se fait sur un hôte désigné</strong> : l'encadré de la tâche indique la commande <code>ssh</code> à lancer. On revient à la machine de base avec <code>exit</code>. Pas de <code>ssh</code> imbriqué.</li>
+<li>Sur les hôtes : <code>kubectl</code> avec l'alias <code>k</code> et l'autocomplétion Bash, <code>yq</code>, <code>curl</code>, <code>wget</code> et les pages <code>man</code>. <code>sudo -i</code> donne les droits root.</li>
+<li><strong>Documentation autorisée</strong> : <code>kubernetes.io/docs</code> (sa recherche aussi, sans ouvrir de résultat externe), <code>kubernetes.io/blog</code>, <code>helm.sh/docs</code>, et les liens donnés dans l'encadré « Quick Reference » de la tâche.</li>
+<li>Copier/coller dans le terminal : <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>. <kbd>Ctrl</kbd>+<kbd>W</kbd> fermerait l'onglet : utiliser <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>W</kbd>.</li>
+<li>Résultats envoyés par e-mail sous 24 h.</li>
+</ul>
+<p class="notice">Non précisé sur ces pages, donc à vérifier sur ta page d'inscription : le seuil (66 % selon les guides récents), l'accès au simulateur killer.sh et la nouvelle tentative gratuite, habituellement inclus avec l'achat.</p></div>
+
+<h2>🗺️ Le schéma : le déroulé d'une tâche</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Les étapes d'une tâche à l'examen">
+  <rect class="cp" x="10" y="40" width="120" height="66" rx="8"/><text class="t tb" x="70" y="66">① Lire</text><text class="t ts" x="70" y="86">hôte, namespace,</text><text class="t ts" x="70" y="100">noms exacts</text>
+  <rect class="nd" x="145" y="40" width="120" height="66" rx="8"/><text class="t tb" x="205" y="66">② ssh</text><text class="t ts" x="205" y="86">sur l'hôte</text><text class="t ts" x="205" y="100">indiqué</text>
+  <rect class="pd" x="280" y="40" width="120" height="66" rx="8"/><text class="t tb" x="340" y="66">③ Générer</text><text class="t ts" x="340" y="86">commande ou</text><text class="t ts" x="340" y="100">--dry-run -o yaml</text>
+  <rect class="pu" x="415" y="40" width="120" height="66" rx="8"/><text class="t tb" x="475" y="66">④ Appliquer</text><text class="t ts" x="475" y="86">et vérifier</text><text class="t ts" x="475" y="100">get / describe</text>
+  <rect class="gr" x="550" y="40" width="120" height="66" rx="8"/><text class="t tb" x="610" y="66">⑤ exit</text><text class="t ts" x="610" y="86">retour à base,</text><text class="t ts" x="610" y="100">tâche suivante</text>
+  <path class="ln" d="M130,73 H142"/><path class="ln" d="M265,73 H277"/><path class="ln" d="M400,73 H412"/><path class="ln" d="M535,73 H547"/>
+  <text class="t ts" x="340" y="138">Bloqué plus de 6 à 8 minutes ? 🚩 on marque la tâche et on passe à la suivante.</text>
+</svg>
+<figcaption>La vérification (④) est le geste que l'on oublie le plus souvent, et celui qui sauve le plus de points.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : l'encadré d'une tâche</h2>
+<pre><code class="txt">
+Task weight: 4%
+Use context:  ssh ckad-fidelite      (puis : exit pour revenir à base)
+Namespace:    fidelite
+
+Create a Pod named "fidelite-test" using image "registry.cloudpizza.fr/fidelite:1.0".
+The Pod must have the label "role=test" and expose container port 8080.
+Save its definition to /opt/course/3/pod.yaml before creating it.
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : les 5 réflexes de la première minute</span>
+<pre><code class="sh">
+$ alias k=kubectl                          # déjà présent sur les hôtes de l'examen
+$ export do="--dry-run=client -o yaml"     # pour générer du YAML : k run x --image=y $do
+$ export now="--force --grace-period=0"    # pour supprimer vite un Pod de test : k delete pod x $now
+$ k config set-context --current --namespace=fidelite   # travailler dans le bon namespace
+$ k explain deployment.spec.strategy --recursive         # la doc des champs, sans navigateur
+</code></pre>
+<p>Dans vim, <code>:set expandtab tabstop=2 shiftwidth=2</code> évite les tabulations (interdites en YAML).</p></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (2 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Réalise la tâche de l'encadré ci-dessus : le Pod <code>fidelite-test</code>, son label, son port, et sa définition enregistrée dans <code>/opt/course/3/pod.yaml</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ ssh ckad-fidelite
+$ k run fidelite-test --image=registry.cloudpizza.fr/fidelite:1.0 --labels=role=test \
+    --port=8080 -n fidelite --dry-run=client -o yaml &gt; /opt/course/3/pod.yaml
+$ k apply -f /opt/course/3/pod.yaml
+$ k get pod fidelite-test -n fidelite --show-labels      # vérifier
+$ exit
+</code></pre>
+<p>Le fichier est demandé <strong>et</strong> le Pod doit exister : les deux sont vérifiés. <code>--port</code> remplit <code>containerPort</code>.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Oublier le <code>ssh</code> vers l'hôte de la tâche : tout est fait au mauvais endroit, la tâche vaut 0.</li>
+<li>Oublier <code>-n</code> : la ressource est créée dans <code>default</code>.</li>
+<li>Rester bloqué 20 minutes sur une tâche à 2 % alors que trois tâches à 7 % attendent.</li>
+<li>Tabulations dans le YAML, indentation décalée : <code>kubectl apply</code> refuse le fichier.</li>
+<li>Chercher sur Google : seuls les sites autorisés sont accessibles.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>2 h, 15 à 20 tâches pondérées, sur des hôtes joints en <code>ssh</code>.</li>
+<li>Docs autorisées : kubernetes.io/docs, kubernetes.io/blog, helm.sh/docs.</li>
+<li>Lire → ssh → générer → appliquer → vérifier → exit.</li>
+<li><code>$do</code>, <code>k explain</code>, namespace par défaut du contexte : les gains de temps.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Toutes ces commandes sont réunies dans l'<a href="../99-revision/02-aide-memoire-kubectl.html">aide-mémoire kubectl</a> de la révision. Place maintenant au fil rouge : le projet qui va occuper Malik et Nora pendant toute la CKAD.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Images et couches · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/01-containerization/02-images-et-couches"></script>
+</head>
+<body>
+<main class="content">
+<h1>Images et couches</h1>
+<p class="lead">Une image, c'est la recette surgelée. Le conteneur, c'est la pizza qu'on sort du four. On peut en cuire autant qu'on veut à partir de la même recette.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik doit fabriquer l'image du service <code>commandes</code>. Il se demande quoi mettre dedans, pourquoi la construction est parfois instantanée et parfois très longue, et pourquoi les fichiers créés dans son conteneur disparaissent quand il le supprime.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Une <strong>image</strong> est un <strong>modèle figé, en lecture seule</strong>. Elle contient un système de fichiers (le code, les bibliothèques, l'interpréteur) et des métadonnées (la commande à lancer, le port exposé…).</p>
+<p>Un <strong>conteneur</strong> est une <strong>instance en cours d'exécution</strong> de cette image. Le runtime ajoute au-dessus de l'image une fine <strong>couche inscriptible</strong>, propre à ce conteneur. Quand on supprime le conteneur, cette couche est supprimée avec lui.</p>
+<p>Une image est faite de <strong>couches</strong> (<em>layers</em>) empilées. Chaque instruction d'un <code>Dockerfile</code> qui modifie les fichiers produit une couche. Les couches sont <strong>partagées</strong> entre les images et <strong>mises en cache</strong>.</p>
+</div>
+
+<h2>🔍 L'exemple concret : le Dockerfile de <code>commandes</code></h2>
+<p class="code-label">Dockerfile</p>
+<pre><code class="txt">
+FROM python:3.12-slim          # couche de base : un mini Debian + Python 3.12
+WORKDIR /app                   # dossier de travail dans l'image
+COPY requirements.txt .        # couche : la liste des dépendances
+RUN pip install -r requirements.txt   # couche : les bibliothèques installées
+COPY . .                       # couche : le code de Malik
+EXPOSE 8080                    # métadonnée : le port de l'application
+CMD ["python", "app.py"]       # métadonnée : la commande lancée au démarrage
+</code></pre>
+<pre><code class="sh">
+$ docker build -t registry.cloudpizza.fr/commandes:1.1 .
+# -t : donne un nom (repository) et un tag (1.1) à l'image construite
+</code></pre>
+<p>Malik remarque que s'il modifie seulement <code>app.py</code>, la construction est quasi instantanée. Docker <strong>réutilise le cache</strong> des couches qui n'ont pas changé (Python, dépendances) et ne refait que la dernière <code>COPY</code>. C'est pour ça qu'on copie <code>requirements.txt</code> <em>avant</em> le reste du code : les dépendances changent rarement.</p>
+
+<h2>🗺️ Le schéma : l'empilement</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 270" role="img" aria-label="Couches d'une image et couche inscriptible des conteneurs">
+  <rect class="gr" x="40" y="214" width="300" height="36" rx="6"/><text class="t" x="190" y="237">python:3.12-slim (base)</text>
+  <rect class="gr" x="40" y="172" width="300" height="36" rx="6"/><text class="t" x="190" y="195">requirements.txt</text>
+  <rect class="gr" x="40" y="130" width="300" height="36" rx="6"/><text class="t" x="190" y="153">pip install (bibliothèques)</text>
+  <rect class="gr" x="40" y="88" width="300" height="36" rx="6"/><text class="t" x="190" y="111">code de l'application</text>
+  <path class="zone" d="M30,80 H350 V258 H30 Z"/>
+  <text class="t tb" x="190" y="70">IMAGE (lecture seule, partagée)</text>
+  <rect class="pd" x="40" y="20" width="140" height="36" rx="6"/><text class="t ts" x="110" y="43">couche écriture A</text>
+  <rect class="pd" x="200" y="20" width="140" height="36" rx="6"/><text class="t ts" x="270" y="43">couche écriture B</text>
+  <text class="t tb to" x="520" y="40">2 conteneurs</text>
+  <text class="t ts" x="520" y="60">chacun sa couche inscriptible,</text>
+  <text class="t ts" x="520" y="76">tous deux la même image</text>
+  <path class="ln" d="M440,40 H346"/>
+  <text class="t ts" x="520" y="150">Si on modifie le code,</text>
+  <text class="t ts" x="520" y="166">seule la couche du haut</text>
+  <text class="t ts" x="520" y="182">est reconstruite</text>
+  <path class="ln" d="M440,160 L346,108"/>
+</svg>
+<figcaption>Les conteneurs partagent les couches de l'image. Chacun n'écrit que dans sa propre couche du dessus (<em>copy-on-write</em>).</figcaption>
+</figure>
+
+<h2>Tag et digest : nommer une image</h2>
+<ul>
+<li>Un <strong>tag</strong> est une étiquette lisible : <code>commandes:1.1</code>. Il est <strong>mobile</strong> : on peut le déplacer vers une autre image.</li>
+<li>Un <strong>digest</strong> est l'empreinte unique du contenu : <code>commandes@sha256:4b1f…</code>. Il est <strong>immuable</strong> : si un seul octet change, le digest change.</li>
+<li>Le tag <code>latest</code> est un tag comme un autre, utilisé <em>par défaut</em> quand on n'en précise pas. Il ne veut pas dire « la plus récente ».</li>
+</ul>
+
+<h2>De bonnes images</h2>
+<ul>
+<li><strong>Petites</strong> : moins de choses à télécharger, et moins de failles possibles. On part d'images <code>slim</code>, <code>alpine</code> ou <em>distroless</em> (sans shell ni gestionnaire de paquets).</li>
+<li><strong>Multi-stage builds</strong> : on compile dans une première étape avec tous les outils, puis on ne copie que le résultat dans une image finale minuscule.</li>
+<li><strong>Sans secrets</strong> : un mot de passe copié dans une couche reste lisible, même si on le « supprime » dans une couche suivante.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Image ≠ conteneur.</strong> L'image est le modèle, le conteneur est l'instance qui tourne. Une image donne autant de conteneurs qu'on veut.</li>
+<li><strong>Les données écrites dans un conteneur sont éphémères.</strong> Si on le supprime, elles sont perdues. Pour garder des données, il faut un <strong>volume</strong> (domaine 2, Storage).</li>
+<li><strong><code>latest</code> en production est une mauvaise idée</strong> : on ne sait plus quelle version tourne vraiment.</li>
+<li>Un <code>Dockerfile</code> n'est pas réservé à Docker : c'est un format standard que d'autres outils savent construire (Buildah, Kaniko, BuildKit…).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Une image est <strong>en lecture seule</strong>, faite de <strong>couches</strong> partagées et mises en cache.</li>
+<li>Un conteneur = l'image + une <strong>couche inscriptible éphémère</strong>.</li>
+<li><strong>Tag</strong> = étiquette mobile. <strong>Digest</strong> (<code>sha256</code>) = identité immuable du contenu.</li>
+<li>Une bonne image est petite, sans secrets, et versionnée précisément.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>L'image est construite sur le portable de Malik. Mais comment les serveurs de production la récupèrent-ils ? Il faut un endroit où la stocker et la distribuer : le <strong>registre</strong>. <span class="spiral">🔁 On y revient</span> en KCSA, où l'on verra comment <strong>scanner</strong> et <strong>signer</strong> les images.</p></div>
+</main>
+</body>
+</html>

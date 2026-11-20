@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le parcours d'une requête · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/02-authn-authz-admission/01-le-parcours-d-une-requete"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le parcours d'une requête</h1>
+<p class="lead">Chaque <code>kubectl apply</code> passe trois contrôles dans l'API server : qui es-tu (authentification), as-tu le droit (autorisation), est-ce acceptable (admission). Savoir lequel a refusé, c'est savoir quoi corriger.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Nora reçoit trois erreurs différentes dans la même journée : « Unauthorized », « forbidden: User "nora" cannot create resource "deployments" » et « forbidden: violates PodSecurity ». « C'est le même refus ? » Malik : « Trois portes différentes, trois corrections différentes. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois portes, dans l'ordre</span>
+<ul>
+<li><strong>Authentification</strong> : certificat client, jeton (ServiceAccount, OIDC)… lu dans le <strong>kubeconfig</strong>. Échec → <code>401 Unauthorized</code>.</li>
+<li><strong>Autorisation</strong> : en général les modes <code>Node</code> et <code>RBAC</code>. L'utilisateur a-t-il le verbe (get, create…) sur la ressource, dans ce namespace ? Échec → <code>403 Forbidden … cannot …</code>.</li>
+<li><strong>Admission</strong> : des contrôleurs qui peuvent <strong>modifier</strong> (mutating : ajouter des valeurs par défaut, injecter un sidecar) puis <strong>valider</strong> (Pod Security, quotas, webhooks, ValidatingAdmissionPolicy). Échec → refus avec le message du contrôleur.</li>
+<li>Puis l'objet est écrit dans etcd.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Authentification, autorisation, admission">
+  <rect class="b" x="10" y="45" width="90" height="50" rx="8"/><text class="t" x="55" y="75">kubectl</text>
+  <rect class="cp" x="130" y="35" width="130" height="70" rx="8"/><text class="t tb" x="195" y="60">AuthN</text><text class="t ts" x="195" y="78">qui ?</text><text class="t ts tr" x="195" y="96">401</text>
+  <rect class="nd" x="290" y="35" width="130" height="70" rx="8"/><text class="t tb" x="355" y="60">AuthZ (RBAC)</text><text class="t ts" x="355" y="78">a le droit ?</text><text class="t ts tr" x="355" y="96">403 cannot…</text>
+  <rect class="pu" x="450" y="35" width="130" height="70" rx="8"/><text class="t tb" x="515" y="60">Admission</text><text class="t ts" x="515" y="78">mutating → validating</text><text class="t ts tr" x="515" y="96">refus motivé</text>
+  <rect class="gr" x="610" y="45" width="60" height="50" rx="8"/><text class="t" x="640" y="75">etcd</text>
+  <path class="ln" d="M100,70 H127"/><path class="ln" d="M260,70 H287"/><path class="ln" d="M420,70 H447"/><path class="ln" d="M580,70 H607"/>
+</svg>
+<figcaption>Le code et le message d'erreur disent quelle porte a refusé.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : trois erreurs, trois portes</h2>
+<pre><code class="sh">
+error: You must be logged in to the server (Unauthorized)
+# → AuthN : jeton expiré, mauvais certificat, mauvais kubeconfig
+
+Error from server (Forbidden): deployments.apps is forbidden: User "nora" cannot create
+resource "deployments" in API group "apps" in the namespace "fidelite"
+# → AuthZ : il manque un Role/RoleBinding
+
+Error from server (Forbidden): pods "test" is forbidden: violates PodSecurity "restricted:latest": ...
+# → Admission : la requête est autorisée, mais le contenu est refusé
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : le kubeconfig</span>
+<pre><code class="sh">
+$ k config view --minify                      # le contexte courant seulement
+$ k config get-contexts                       # tous les contextes (* = courant)
+$ k config use-context ckad-fidelite          # changer de contexte
+$ k config set-context --current --namespace=fidelite
+$ k auth whoami                               # qui suis-je pour l'API ?
+$ k --kubeconfig=/opt/course/11/kubeconfig get pods   # utiliser un autre fichier
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (3 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · fichier /opt/course/11/kubeconfig</div>
+<p>Écris dans <code>/opt/course/11/contextes.txt</code> les noms de tous les contextes de ce fichier, puis dans <code>/opt/course/11/courant.txt</code> le nom du contexte courant, en utilisant uniquement <code>kubectl</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k config get-contexts -o name --kubeconfig=/opt/course/11/kubeconfig &gt; /opt/course/11/contextes.txt
+$ k config current-context --kubeconfig=/opt/course/11/kubeconfig &gt; /opt/course/11/courant.txt
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Corriger RBAC pour une erreur d'admission (ou l'inverse).</li>
+<li>Croire que Kubernetes stocke des utilisateurs : il n'y a pas d'objet « User », seulement des identités venues des certificats et des jetons.</li>
+<li>Oublier que les mutating admission controllers modifient l'objet : ce qui est stocké peut différer du fichier appliqué (valeurs par défaut, sidecar injecté).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>AuthN (401) → AuthZ (403 « cannot ») → Admission (mutating puis validating) → etcd.</li>
+<li>Le kubeconfig associe un cluster, un utilisateur et un namespace dans un contexte.</li>
+<li><code>config get-contexts</code>, <code>use-context</code>, <code>set-context --current --namespace</code>, <code>auth whoami</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ce parcours a été vu en <span class="spiral">🔁 KCNA</span> et détaillé en <span class="spiral">🔁 KCSA (domaine 3)</span>. Page suivante : écrire les droits RBAC de son application, au clavier.</p></div>
+</main>
+</body>
+</html>

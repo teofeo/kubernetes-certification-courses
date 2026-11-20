@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le securityContext · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/06-workload-and-application-code-security/02-securitycontext"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le securityContext</h1>
+<p class="lead">Le <code>securityContext</code> est l'endroit où un workload déclare <strong>avec quels privilèges</strong> il s'exécute. Bien réglé, il transforme une application compromise en impasse pour l'attaquant.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès réécrit le manifeste de <code>livraison</code>. Malik s'inquiète : « Avec tout ça, l'application va encore marcher ? » Inès : « Elle n'a besoin ni d'être root, ni d'écrire ailleurs que dans <code>/tmp</code>, ni d'aucune capability. Testons. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux niveaux de réglages</span>
+<ul>
+<li><strong>Au niveau du Pod</strong> (<code>spec.securityContext</code>) : valeurs communes à tous les conteneurs : <code>runAsUser</code>, <code>runAsGroup</code>, <code>fsGroup</code>, <code>runAsNonRoot</code>, <code>seccompProfile</code>…</li>
+<li><strong>Au niveau du conteneur</strong> (<code>containers[].securityContext</code>) : ajoute ou <strong>remplace</strong> les valeurs du Pod, et possède des champs propres : <code>privileged</code>, <code>allowPrivilegeEscalation</code>, <code>capabilities</code>, <code>readOnlyRootFilesystem</code>.</li>
+</ul>
+<p>Si un même champ existe aux deux niveaux, <strong>celui du conteneur l'emporte</strong>.</p>
+</div>
+
+<h2>🔍 L'exemple concret : un Pod durci, champ par champ</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: livraison
+spec:
+  automountServiceAccountToken: false
+  securityContext:                    # niveau Pod
+    runAsNonRoot: true                # le kubelet refuse un conteneur qui démarrerait en UID 0
+    runAsUser: 10001                  # UID imposé
+    runAsGroup: 10001
+    fsGroup: 10001                    # groupe propriétaire des volumes montés
+    seccompProfile:
+      type: RuntimeDefault            # filtre d'appels système par défaut du runtime
+  containers:
+  - name: app
+    image: registry.cloudpizza.fr/livraison@sha256:9f2c...
+    securityContext:                  # niveau conteneur
+      allowPrivilegeEscalation: false # pas de gain de privilèges (setuid, etc.)
+      privileged: false               # (défaut) surtout pas true
+      readOnlyRootFilesystem: true    # système de fichiers racine en lecture seule
+      capabilities:
+        drop: ["ALL"]
+    volumeMounts:
+    - name: tmp
+      mountPath: /tmp                 # seul endroit inscriptible
+  volumes:
+  - name: tmp
+    emptyDir: {}
+</code></pre>
+
+<h2>Le tableau risque → réglage</h2>
+<div class="table-wrap"><table>
+<tr><th>Réglage</th><th>Ce qu'il empêche</th></tr>
+<tr><td><code>runAsNonRoot: true</code> / <code>runAsUser</code> ≠ 0</td><td>Être root dans le conteneur (et donc profiter d'une évasion en root)</td></tr>
+<tr><td><code>allowPrivilegeEscalation: false</code></td><td>Devenir root via un binaire setuid (positionne <code>no_new_privs</code>)</td></tr>
+<tr><td><code>privileged: false</code></td><td>Accès à tous les périphériques et capabilities du node</td></tr>
+<tr><td><code>capabilities.drop: ["ALL"]</code></td><td>Manipuler le réseau, monter des systèmes de fichiers, etc.</td></tr>
+<tr><td><code>readOnlyRootFilesystem: true</code></td><td>Déposer et lancer un binaire (mineur, outil d'attaque)</td></tr>
+<tr><td><code>seccompProfile: RuntimeDefault</code></td><td>Appels système rares et dangereux</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>privileged</code>, <code>allowPrivilegeEscalation</code>, <code>capabilities</code> et <code>readOnlyRootFilesystem</code> n'existent <strong>qu'au niveau du conteneur</strong>. <code>fsGroup</code> n'existe <strong>qu'au niveau du Pod</strong>.</li>
+<li><code>privileged: true</code> implique de fait l'escalade de privilèges : les deux réglages ne vont pas ensemble.</li>
+<li><code>runAsNonRoot: true</code> ne choisit pas d'utilisateur : il <strong>refuse</strong> de démarrer si l'image tourne en root et qu'aucun <code>runAsUser</code> non nul n'est fixé.</li>
+<li><code>readOnlyRootFilesystem</code> casse souvent les applications qui écrivent dans <code>/tmp</code> : on monte un <code>emptyDir</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Niveau Pod + niveau conteneur ; le conteneur l'emporte.</li>
+<li>Socle : non root, pas d'escalade, <code>drop: ["ALL"]</code>, racine en lecture seule, seccomp <code>RuntimeDefault</code>.</li>
+<li>Ce socle correspond au profil <strong>restricted</strong> des Pod Security Standards.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ces champs sont la traduction YAML des <span class="spiral">🔁 primitives Linux</span> (1.4). Les <strong>Pod Security Standards</strong> (3.1) disent lesquels sont obligatoires, et <strong>Pod Security Admission</strong> (3.2) les fait respecter.</p></div>
+</main>
+</body>
+</html>

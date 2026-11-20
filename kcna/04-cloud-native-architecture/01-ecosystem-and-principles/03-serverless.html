@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le serverless · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/01-ecosystem-and-principles/03-serverless"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le serverless</h1>
+<p class="lead">Il y a toujours des serveurs. Mais ce n'est plus toi qui t'en occupes, et tu ne paies que lorsque ton code s'exécute.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le service qui génère la <strong>facture PDF</strong> d'une commande tourne 24 h/24 avec 2 Pods… pour être utilisé quelques secondes à chaque commande, et presque jamais la nuit. Sofia trouve ça coûteux : « Pourquoi payer un service qui dort 95 % du temps ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Le <strong>serverless</strong> est un modèle où :</p>
+<ul>
+<li>on fournit <strong>du code ou un conteneur</strong>, et la plateforme gère toute l'infrastructure ;</li>
+<li>l'exécution est <strong>déclenchée par des événements</strong> (une requête HTTP, un message, un fichier déposé, une heure précise) ;</li>
+<li>la plateforme <strong>met à l'échelle automatiquement</strong>, y compris <strong>jusqu'à zéro</strong> quand il n'y a rien à faire ;</li>
+<li>on <strong>paie à l'usage</strong> (au nombre d'exécutions et à leur durée), pas pour des serveurs allumés.</li>
+</ul>
+<p>Deux familles : <strong>FaaS</strong> (<em>Function as a Service</em> : AWS Lambda, Azure Functions, Google Cloud Run functions) et <strong>BaaS</strong> (<em>Backend as a Service</em> : bases, authentification, stockage gérés).</p>
+</div>
+
+<h2>🗺️ Le schéma : la mise à l'échelle jusqu'à zéro</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Scale to zero">
+  <path class="ln2" d="M40,160 H650"/><path class="ln2" d="M40,160 V30"/>
+  <text class="ts" x="45" y="25">instances</text><text class="ts" x="600" y="180">temps</text>
+  <path d="M40,160 L120,160 L130,120 L200,120 L210,60 L300,60 L310,120 L380,120 L390,160 L520,160 L530,120 L600,120 L610,160 L650,160" style="fill:none;stroke:var(--d-cp-s);stroke-width:2.5"/>
+  <text class="t ts" x="80" y="150">0</text><text class="t ts" x="255" y="52">pic : 6 instances</text><text class="t ts tg" x="455" y="150">0 instance = 0 €</text>
+  <text class="t ts tr" x="130" y="105">cold start</text>
+</svg>
+<figcaption>Rien ne tourne tant qu'il n'y a pas d'événement. Le premier appel après une période de repos subit un « démarrage à froid ».</figcaption>
+</figure>
+
+<h2>Le serverless sur Kubernetes</h2>
+<ul>
+<li><strong>Knative</strong> (projet de la CNCF) ajoute à Kubernetes des services qui montent et descendent automatiquement, jusqu'à zéro, selon le trafic (<em>Serving</em>), et un système d'événements (<em>Eventing</em>).</li>
+<li><strong>KEDA</strong> met à l'échelle n'importe quel Deployment selon des événements, jusqu'à zéro.</li>
+<li><strong>CloudEvents</strong> (projet gradué de la CNCF) standardise le <strong>format des événements</strong>, pour qu'ils circulent entre plateformes.</li>
+</ul>
+
+<h2>🔍 L'exemple concret : un service Knative</h2>
+<pre><code class="yaml">
+apiVersion: serving.knative.dev/v1
+kind: Service                              # un Service Knative (différent du Service Kubernetes)
+metadata:
+  name: factures
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/min-scale: "0"    # peut descendre à zéro Pod
+        autoscaling.knative.dev/max-scale: "20"
+    spec:
+      containers:
+      - image: registry.cloudpizza.fr/factures:1.0
+</code></pre>
+
+<h2>Avantages et limites</h2>
+<div class="table-wrap"><table>
+<tr><th>✅</th><th>⚠️</th></tr>
+<tr><td>Aucune gestion de serveurs</td><td><strong>Démarrage à froid</strong> (<em>cold start</em>) : latence au premier appel</td></tr>
+<tr><td>Paiement à l'usage, rien quand c'est inactif</td><td>Durée d'exécution souvent limitée</td></tr>
+<tr><td>Mise à l'échelle automatique et rapide</td><td>Dépendance au fournisseur (<em>vendor lock-in</em>) avec les FaaS propriétaires</td></tr>
+<tr><td>Idéal pour les charges irrégulières et événementielles</td><td>Peu adapté aux traitements longs ou très constants</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Serverless ne veut pas dire « sans serveurs »</strong>, mais « sans gestion de serveurs » pour le développeur.</li>
+<li>Les fonctions doivent être <strong>sans état</strong> : une instance peut disparaître à tout moment.</li>
+<li>Pour un trafic constant et élevé, le serverless peut coûter <strong>plus cher</strong> que des Pods qui tournent en permanence.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Serverless : code déclenché par des <strong>événements</strong>, <strong>mise à l'échelle jusqu'à zéro</strong>, <strong>paiement à l'usage</strong>.</li>
+<li>FaaS (fonctions) et BaaS (services gérés).</li>
+<li>Limites : cold start, durée limitée, risque de dépendance au fournisseur.</li>
+<li>Sur Kubernetes : <strong>Knative</strong>, <strong>KEDA</strong>. Format des événements : <strong>CloudEvents</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>KEDA a déjà été vu <span class="spiral">🔁 Autoscaling</span>, et le principe « jetable » <span class="spiral">🔁 12-factor</span>. CloudEvents est un <strong>standard ouvert</strong>. Pourquoi l'écosystème cloud native mise-t-il autant sur les standards ? Page suivante.</p></div>
+</main>
+</body>
+</html>

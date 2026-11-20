@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ambassador et adapter · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/03-multi-container-pods/03-ambassador-et-adapter"></script>
+</head>
+<body>
+<main class="content">
+<h1>Ambassador et adapter</h1>
+<p class="lead">Deux patterns de sidecar avec un rôle précis : l'<strong>ambassador</strong> représente l'extérieur auprès de l'application, l'<strong>adapter</strong> présente l'application à l'extérieur dans un format standard.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Deux demandes arrivent le même jour. Jade : « <code>fidelite</code> doit parler à redis en TLS, avec de la répartition. » Sofia : « Le monitoring veut des métriques au format Prometheus, et <code>fidelite</code> sort un JSON maison. » Malik : « Deux conteneurs d'appoint. Le premier s'appelle un ambassador, le second un adapter. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : qui parle à qui ?</span>
+<ul>
+<li><strong>Ambassador</strong> : l'application parle à <code>localhost</code>, comme si la dépendance était locale. Le conteneur ambassador se charge du vrai réseau (TLS, découverte, répartition, nouveaux essais). Exemple : <code>fidelite</code> → <code>localhost:6379</code> → ambassador → cluster redis.</li>
+<li><strong>Adapter</strong> : l'application produit sa sortie à sa façon ; l'adapter la <strong>traduit</strong> dans le format attendu par l'extérieur. Exemple : un exporter qui transforme le JSON de <code>/stats</code> en métriques Prometheus sur <code>:9100/metrics</code>.</li>
+<li>Dans les deux cas : même Pod, même réseau, code de l'application inchangé.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Ambassador et adapter">
+  <text class="tb" x="20" y="22">Ambassador : sortant</text>
+  <rect class="zone" x="20" y="30" width="300" height="80" rx="10"/>
+  <rect class="pd" x="35" y="50" width="110" height="44" rx="6"/><text class="t ts" x="90" y="76">fidelite</text>
+  <rect class="nd" x="195" y="50" width="110" height="44" rx="6"/><text class="t ts" x="250" y="70">ambassador</text><text class="t ts" x="250" y="86">:6379</text>
+  <rect class="cp" x="380" y="50" width="150" height="44" rx="6"/><text class="t ts" x="455" y="76">cluster redis (TLS)</text>
+  <path class="ln" d="M145,72 H192"/><text class="t ts" x="168" y="66">localhost</text><path class="ln" d="M305,72 H377"/>
+  <text class="tb" x="20" y="135">Adapter : entrant</text>
+  <rect class="zone" x="20" y="143" width="300" height="60" rx="10"/>
+  <rect class="pd" x="35" y="152" width="110" height="42" rx="6"/><text class="t ts" x="90" y="170">fidelite</text><text class="t ts" x="90" y="186">/stats (JSON)</text>
+  <rect class="nd" x="195" y="152" width="110" height="42" rx="6"/><text class="t ts" x="250" y="170">adapter</text><text class="t ts" x="250" y="186">:9100/metrics</text>
+  <rect class="cp" x="380" y="152" width="150" height="42" rx="6"/><text class="t ts" x="455" y="177">Prometheus</text>
+  <path class="ln" d="M192,173 H148"/><path class="ln" d="M377,173 H308"/>
+</svg>
+<figcaption>L'ambassador cache la complexité du monde extérieur ; l'adapter cache les particularités de l'application.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : l'adapter</h2>
+<pre><code class="yaml">
+spec:
+  containers:
+  - name: fidelite
+    image: registry.cloudpizza.fr/fidelite:1.1
+    ports:
+    - { containerPort: 8080 }                  # expose /stats en JSON
+  - name: exporter                             # l'adapter
+    image: registry.cloudpizza.fr/json-exporter:0.6
+    args: ["--source=http://localhost:8080/stats", "--listen=:9100"]
+    ports:
+    - { containerPort: 9100, name: metrics }
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : vérifier qu'un conteneur répond à un autre</span>
+<pre><code class="sh">
+$ k exec fidelite-7d… -c fidelite -n fidelite -- wget -qO- http://localhost:9100/metrics | head -3
+$ k port-forward pod/fidelite-7d… 9100:9100 -n fidelite      # puis curl localhost:9100/metrics depuis le poste
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Écris dans <code>/opt/course/7/pattern.txt</code> le nom du pattern pour chaque cas : (a) un conteneur qui rend les logs de l'application conformes au format JSON exigé par l'outil central ; (b) un conteneur qui expose <code>localhost:5432</code> et redirige vers la bonne base selon l'environnement ; (c) un conteneur qui crée la base avant le démarrage.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="txt">
+a adapter
+b ambassador
+c init container
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Confondre les sens : l'ambassador gère ce qui <strong>sort</strong> de l'application, l'adapter ce qui en est <strong>lu</strong> depuis l'extérieur.</li>
+<li>Croire qu'il faut un Service entre deux conteneurs du même Pod : <code>localhost</code> suffit.</li>
+<li>Mettre deux applications indépendantes dans un Pod « pour économiser » : elles seraient scalées et redémarrées ensemble.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Sidecar = terme général ; ambassador (proxy sortant) et adapter (traduction) sont des cas particuliers.</li>
+<li>Init container = avant ; sidecar = pendant.</li>
+<li>Un Pod = des conteneurs étroitement liés, qui vivent et meurent ensemble.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les métriques au format Prometheus ont été vues en <span class="spiral">🔁 KCNA (observabilité)</span>. Sous-domaine suivant : les volumes, à commencer par ceux qui partagent des fichiers entre conteneurs.</p></div>
+</main>
+</body>
+</html>

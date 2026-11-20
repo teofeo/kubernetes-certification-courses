@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Multi-tenance : isoler les équipes · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/06-isolation-and-segmentation/01-multi-tenance"></script>
+</head>
+<body>
+<main class="content">
+<h1>Multi-tenance : isoler les équipes</h1>
+<p class="lead">Plusieurs équipes, plusieurs clients ou plusieurs environnements dans le même cluster : c'est la <strong>multi-tenance</strong>. Le namespace en est la brique de base, mais il ne suffit pas seul.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza accueille les franchisés dans son cluster : chacun aura son namespace pour ses propres promotions. Sofia demande : « Un franchisé pourra-t-il voir les commandes d'un autre ? Ou faire tomber notre service de paiement ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : le namespace + tout ce qu'on accroche dessus</span>
+<p>Un namespace seul ne fait que ranger les noms. Il devient une vraie frontière quand on y attache :</p>
+<ul>
+<li><strong>RBAC</strong> : chaque équipe n'a de droits que dans son namespace.</li>
+<li><strong>NetworkPolicy</strong> : pas de trafic entre namespaces sauf autorisation.</li>
+<li><strong>Pod Security Admission</strong> : pas de Pods privilégiés pour contourner l'isolation.</li>
+<li><strong>ResourceQuota / LimitRange</strong> : une équipe ne peut pas consommer tout le cluster.</li>
+</ul>
+<p>On distingue la multi-tenance <strong>souple</strong> (<em>soft</em> : équipes d'une même entreprise, qui se font confiance) et <strong>stricte</strong> (<em>hard</em> : clients ou code non fiables, qui ne doivent rien partager).</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Deux namespaces isolés par RBAC, NetworkPolicy, PSA et quotas">
+  <rect class="zone" x="10" y="10" width="300" height="200" rx="12"/><text class="tb" x="26" y="34">ns franchise-lyon</text>
+  <rect class="pd" x="30" y="50" width="120" height="44" rx="8"/><text class="t ts" x="90" y="76">Pods promo</text>
+  <text class="ts" x="30" y="122">RBAC : équipe Lyon seulement</text><text class="ts" x="30" y="142">PSA : restricted</text><text class="ts" x="30" y="162">Quota : 4 CPU, 8 Gi</text><text class="ts" x="30" y="182">NetworkPolicy : default deny</text>
+  <rect class="zone" x="370" y="10" width="300" height="200" rx="12"/><text class="tb" x="386" y="34">ns cloudpizza</text>
+  <rect class="pd" x="390" y="50" width="120" height="44" rx="8"/><text class="t ts" x="450" y="76">paiement</text>
+  <text class="ts" x="390" y="122">RBAC : équipe CloudPizza</text><text class="ts" x="390" y="142">PSA : restricted</text><text class="ts" x="390" y="162">Quota : 40 CPU</text><text class="ts" x="390" y="182">NetworkPolicy : default deny</text>
+  <path class="lnr" d="M150,72 H386"/><text class="t ts tr" x="268" y="62">⛔ bloqué</text>
+</svg>
+<figcaption>Quatre mécanismes accrochés au namespace en font une frontière.</figcaption>
+</figure>
+
+<h2>Ce qui reste partagé</h2>
+<div class="table-wrap"><table>
+<tr><th>Ressource partagée</th><th>Risque</th><th>Parade</th></tr>
+<tr><td>Le <strong>noyau</strong> des nodes</td><td>Évasion de conteneur vers les Pods des autres</td><td>Sandbox (gVisor, Kata), nodes dédiés</td></tr>
+<tr><td>Le <strong>control plane</strong></td><td>Un tenant surcharge l'API</td><td>API Priority and Fairness, quotas d'objets</td></tr>
+<tr><td>Les objets <strong>de niveau cluster</strong></td><td>CRD, ClusterRoles, StorageClasses visibles ou modifiables</td><td>Ne pas donner de droits cluster-wide aux tenants</td></tr>
+<tr><td>Le <strong>DNS</strong></td><td>Découverte des Services des autres</td><td>Acceptable en soft ; clusters séparés en hard</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un namespace <strong>n'isole pas le réseau</strong> par défaut.</li>
+<li>Un namespace <strong>n'isole pas l'exécution</strong> : deux Pods de namespaces différents peuvent tourner sur le même node.</li>
+<li>Pour une multi-tenance <strong>stricte</strong>, la solution la plus sûre reste des <strong>clusters séparés</strong> (ou des control planes virtuels, comme vcluster).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Namespace + RBAC + NetworkPolicy + PSA + quotas = isolation de base.</li>
+<li>Soft (confiance) vs hard (pas de confiance).</li>
+<li>Noyau, control plane et objets cluster restent partagés.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Namespaces</span> (KCNA) et sandboxes (1.4). La page suivante détaille les quotas et les nodes dédiés.</p></div>
+</main>
+</body>
+</html>

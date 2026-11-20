@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Un registre de confiance · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/02-image-repository/01-un-registre-de-confiance"></script>
+</head>
+<body>
+<main class="content">
+<h1>Un registre de confiance</h1>
+<p class="lead">Le registre est le point de passage obligé de toutes les images. Bien configuré, il devient un <strong>filtre</strong> : contrôle d'accès, scan, signatures, tags immuables, réplication des images publiques.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Avant l'incident, les nodes tiraient librement depuis Docker Hub. Inès installe <strong>Harbor</strong> : « Désormais, une seule source. Les images publiques dont on a besoin y sont recopiées, scannées et signées. Et le cluster ne parle qu'à lui. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : le registre comme poste de contrôle</span>
+<ul>
+<li><strong>Accès</strong> : authentification, droits par projet (qui peut pousser, qui peut tirer), comptes robots pour la CI.</li>
+<li><strong>Scan</strong> à l'arrivée et périodique ; blocage du tirage des images trop vulnérables.</li>
+<li><strong>Tags immuables</strong> : impossible de repousser un autre contenu sous <code>livraison:2.5</code>.</li>
+<li><strong>Proxy cache / réplication</strong> des images publiques : on maîtrise ce qui entre.</li>
+<li><strong>Signatures</strong> stockées à côté des images (cosign, Notation).</li>
+<li><strong>Côté cluster</strong> : <code>imagePullSecrets</code> pour s'authentifier, liste de registres autorisés à l'admission, éventuellement <code>AlwaysPullImages</code>.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Registre privé comme filtre entre les sources et le cluster">
+  <rect class="gr" x="10" y="20" width="140" height="50" rx="10"/><text class="t ts tb" x="80" y="44">Docker Hub, quay.io</text><text class="t ts" x="80" y="60">images publiques</text>
+  <rect class="cp" x="10" y="130" width="140" height="50" rx="10"/><text class="t ts tb" x="80" y="154">CI CloudPizza</text><text class="t ts" x="80" y="170">compte robot</text>
+  <rect class="pu" x="230" y="50" width="220" height="110" rx="14"/><text class="t tb" x="340" y="74">Harbor (registre privé)</text>
+  <text class="t ts" x="340" y="96">RBAC par projet · scan</text><text class="t ts" x="340" y="114">tags immuables · signatures</text><text class="t ts" x="340" y="132">proxy cache des images publiques</text>
+  <rect class="nd" x="520" y="75" width="150" height="60" rx="10"/><text class="t tb" x="595" y="100">cluster</text><text class="t ts" x="595" y="118">imagePullSecrets</text>
+  <path class="ln" d="M150,45 C190,45 200,80 226,85"/><path class="ln" d="M150,155 C190,155 200,130 226,125"/><path class="ln" d="M450,105 H516"/>
+  <path class="lnr" d="M150,40 C330,0 500,20 560,70"/><text class="t ts tr" x="420" y="22">⛔ accès direct interdit (admission)</text>
+</svg>
+<figcaption>Une seule porte d'entrée pour les images, gardée et journalisée.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : tirer depuis un registre privé</h2>
+<pre><code class="sh">
+$ kubectl create secret docker-registry harbor-pull -n cloudpizza \
+    --docker-server=registry.cloudpizza.fr \
+    --docker-username='robot$cluster-prod' --docker-password="$TOKEN"
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: livraison
+  namespace: cloudpizza
+imagePullSecrets:
+- name: harbor-pull                 # tous les Pods de ce SA s'authentifient au registre
+</code></pre>
+
+<h2>AlwaysPullImages : pourquoi ?</h2>
+<p>Une image tirée par un node reste dans son <strong>cache</strong>. Sans précaution, un autre Pod du même node, d'un autre namespace, pourrait l'utiliser <strong>sans avoir les identifiants</strong> du registre (avec <code>imagePullPolicy: IfNotPresent</code>). Le contrôleur d'admission <strong>AlwaysPullImages</strong> force <code>Always</code> : le kubelet vérifie les droits à chaque démarrage. Utile en multi-tenance, au prix d'une dépendance plus forte au registre.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un <code>imagePullSecret</code> est un Secret comme un autre : il donne accès au registre à qui peut le lire.</li>
+<li>Un registre privé ne garantit rien si les nodes peuvent encore tirer <strong>ailleurs</strong> : il faut une règle d'admission (ou un filtrage réseau sortant).</li>
+<li>Comptes robots : droits <strong>en lecture seule</strong> pour le cluster ; seule la CI peut pousser.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Registre privé : RBAC, scan, tags immuables, signatures, proxy des images publiques (Harbor, projet gradué CNCF).</li>
+<li><code>imagePullSecrets</code> (sur le Pod ou le ServiceAccount).</li>
+<li>AlwaysPullImages empêche de réutiliser une image privée en cache sans droits.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Registres et Harbor</span> (KCNA, 1.5). La page suivante impose à l'admission que les images viennent de ce registre et soient signées.</p></div>
+</main>
+</body>
+</html>

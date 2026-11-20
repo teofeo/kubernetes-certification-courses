@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Défense en profondeur et moindre privilège · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/01-the-4cs/02-defense-en-profondeur"></script>
+</head>
+<body>
+<main class="content">
+<h1>Défense en profondeur et moindre privilège</h1>
+<p class="lead">Les deux principes qui reviennent dans presque toutes les questions de la KCSA. Le premier empile les protections, le second réduit ce qu'un attaquant peut faire avec ce qu'il vole.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade propose : « On installe un super pare-feu devant le cluster, et c'est réglé. » Inès : « Et quand il laissera passer quelque chose, et ça arrivera, qu'est-ce qui l'arrêtera derrière ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : plusieurs remparts, des clés limitées</span>
+<ul>
+<li><strong>Défense en profondeur</strong> (<em>defense in depth</em>) : empiler des protections <strong>indépendantes</strong>. Si l'une cède, la suivante tient. Aucune protection n'est parfaite.</li>
+<li><strong>Moindre privilège</strong> (<em>least privilege</em>) : chaque utilisateur, chaque Pod, chaque composant ne reçoit que les droits <strong>strictement nécessaires</strong>. Ce qui limite le <strong>rayon d'explosion</strong> (<em>blast radius</em>) d'une compromission.</li>
+<li><strong>Zero trust</strong> : ne jamais faire confiance à une requête parce qu'elle vient « de l'intérieur ». Chaque appel est authentifié et autorisé.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Plusieurs couches de protection successives arrêtent une attaque">
+  <rect class="gr" x="10" y="80" width="90" height="50" rx="10"/><text class="t tb" x="55" y="110">attaque</text>
+  <rect class="b" x="130" y="40" width="80" height="130" rx="8"/><text class="t ts" x="170" y="96">image</text><text class="t ts" x="170" y="112">scannée</text>
+  <rect class="b" x="230" y="40" width="80" height="130" rx="8"/><text class="t ts" x="270" y="96">non root</text><text class="t ts" x="270" y="112">seccomp</text>
+  <rect class="b" x="330" y="40" width="80" height="130" rx="8"/><text class="t ts" x="370" y="96">RBAC</text><text class="t ts" x="370" y="112">minimal</text>
+  <rect class="b" x="430" y="40" width="80" height="130" rx="8"/><text class="t ts" x="470" y="96">Network</text><text class="t ts" x="470" y="112">Policy</text>
+  <rect class="b" x="530" y="40" width="80" height="130" rx="8"/><text class="t ts" x="570" y="96">détection</text><text class="t ts" x="570" y="112">+ audit</text>
+  <path class="lnr" d="M100,105 H200"/><text class="t ts tr" x="170" y="30">❌ contournée</text>
+  <path class="lnr" d="M210,105 H300"/><text class="t ts tr" x="270" y="30">❌ contournée</text>
+  <path class="lnr" d="M310,105 H360"/><text class="t ts tg" x="370" y="30">✅ bloque ici</text>
+  <text class="t ts" x="340" y="198">Il suffit qu'une seule couche tienne.</text>
+</svg>
+<figcaption>Chaque protection est imparfaite ; leur empilement rend l'attaque très difficile.</figcaption>
+</figure>
+
+<h2>Le moindre privilège, partout</h2>
+<div class="table-wrap"><table>
+<tr><th>À qui</th><th>Trop de droits</th><th>Moindre privilège</th></tr>
+<tr><td>Humain</td><td>Tout le monde est <code>cluster-admin</code></td><td>Rôles par équipe et par namespace, accès admin rare et tracé</td></tr>
+<tr><td>Pod</td><td>Jeton monté, ServiceAccount avec <code>list secrets</code></td><td><code>automountServiceAccountToken: false</code>, Role minimal</td></tr>
+<tr><td>Conteneur</td><td>root, <code>privileged</code>, toutes les capabilities</td><td>non root, <code>drop: ["ALL"]</code>, pas d'escalade</td></tr>
+<tr><td>Réseau</td><td>Tout parle à tout</td><td>Default deny + flux autorisés un par un</td></tr>
+<tr><td>Cloud</td><td>Rôle IAM « administrateur » sur les nodes</td><td>Rôle IAM limité aux seuls appels nécessaires</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : réduire le rayon d'explosion</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: livraison
+spec:
+  automountServiceAccountToken: false   # pas de jeton : rien à voler pour parler à l'API
+  containers:
+  - name: app
+    image: registry.cloudpizza.fr/livraison@sha256:9f2c...   # image épinglée par digest
+    securityContext:
+      runAsNonRoot: true                 # refuse de démarrer en root
+      allowPrivilegeEscalation: false    # pas de setuid pour devenir root
+      readOnlyRootFilesystem: true       # impossible de déposer un binaire
+      capabilities:
+        drop: ["ALL"]                    # aucun privilège noyau superflu
+</code></pre>
+<p>Avec ce Pod, la faille de l'incident aurait toujours permis d'exécuter du code… mais sans jeton, sans root, sans écriture : l'attaquant serait resté coincé dans un conteneur presque vide.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>La défense en profondeur ne veut pas dire « plusieurs fois la même protection », mais des protections <strong>de natures différentes</strong> (prévention, détection, isolation).</li>
+<li>Le moindre privilège s'applique aussi aux <strong>machines</strong> : ServiceAccounts, nodes, comptes cloud, pas seulement aux humains.</li>
+<li>« Sécurité par l'obscurité » (cacher un port, renommer un service) n'est <strong>pas</strong> une couche de défense fiable.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Défense en profondeur</strong> : empiler des protections indépendantes.</li>
+<li><strong>Moindre privilège</strong> : le minimum de droits, pour réduire le rayon d'explosion.</li>
+<li><strong>Zero trust</strong> : aucune confiance implicite, même à l'intérieur du réseau.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le moindre privilège a été vu avec <span class="spiral">🔁 RBAC</span> en KCNA. On l'appliquera à chaque composant (D2), aux identités (D3) et au réseau. Le zero trust prend tout son sens avec le <strong>service mesh</strong> et le mTLS (5.4).</p></div>
+</main>
+</body>
+</html>

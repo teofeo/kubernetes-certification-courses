@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Requests et limits · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/04-scheduling/02-requests-limits"></script>
+</head>
+<body>
+<main class="content">
+<h1>Requests et limits</h1>
+<p class="lead">La request, c'est la place qu'on réserve. La limit, c'est le plafond qu'on ne peut pas dépasser. Deux notions différentes, utilisées par deux composants différents.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pendant un match, le service <code>commandes</code> consomme soudain beaucoup de mémoire et ralentit tout le node. Ses voisins, <code>front</code> et <code>cuisine</code>, en souffrent. Sofia exige que chaque service <strong>déclare ses besoins</strong> et ait un <strong>plafond</strong>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>La <strong>request</strong> (demande) est la quantité de ressources <strong>garantie</strong> au conteneur. Le <strong>scheduler</strong> s'en sert pour choisir un node qui a assez de place. C'est une <strong>réservation</strong>.</li>
+<li>La <strong>limit</strong> (limite) est le <strong>maximum</strong> que le conteneur peut consommer. C'est le <strong>kubelet et le noyau</strong> (via les cgroups) qui l'appliquent, pendant l'exécution.</li>
+</ul>
+<p>Que se passe-t-il quand on dépasse la limit ?</p>
+<ul>
+<li><strong>CPU</strong> (ressource « compressible ») : le conteneur est <strong>ralenti</strong> (<em>throttling</em>), mais continue.</li>
+<li><strong>Mémoire</strong> (ressource « incompressible ») : le conteneur est <strong>tué</strong> : <code>OOMKilled</code>.</li>
+</ul>
+</div>
+
+<div class="box analogy"><span class="box-title">🍽️ L'analogie</span>
+<p>La <strong>request</strong>, c'est la réservation au restaurant : « une table de 4 ». Le restaurant ne te place que s'il a une table de 4 libre. La <strong>limit</strong>, c'est le buffet à volonté… plafonné à 3 assiettes. Pour le CPU, on te fait patienter avant la 4ᵉ assiette. Pour la mémoire, on te met dehors.</p></div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+spec:
+  containers:
+  - name: api
+    image: registry.cloudpizza.fr/commandes:1.2
+    resources:
+      requests:
+        cpu: "250m"          # 250 millicores = 0,25 CPU réservé (sert au scheduler)
+        memory: "256Mi"      # 256 mébioctets réservés
+      limits:
+        cpu: "1"             # au-delà de 1 CPU : ralenti (throttling)
+        memory: "512Mi"      # au-delà de 512 Mi : tué (OOMKilled)
+</code></pre>
+<p>Les unités :</p>
+<ul>
+<li><strong>CPU</strong> : en cœurs. <code>1</code> = 1 cœur, <code>500m</code> = un demi-cœur (<em>m</em> pour millicores).</li>
+<li><strong>Mémoire</strong> : en octets, avec <code>Ki</code>, <code>Mi</code>, <code>Gi</code> (puissances de 2) ou <code>K</code>, <code>M</code>, <code>G</code> (puissances de 10).</li>
+</ul>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Request, consommation et limit">
+  <rect class="gr" x="40" y="80" width="600" height="40" rx="8"/>
+  <rect class="nd" x="40" y="80" width="150" height="40" rx="8"/><text class="t ts" x="115" y="105">request 256Mi</text>
+  <rect class="pd" x="190" y="80" width="150" height="40"/><text class="t ts" x="265" y="105">utilisation possible</text>
+  <path class="ln2" d="M340,60 V140" style="stroke:var(--d-red-s);stroke-width:3"/>
+  <text class="t tb tr" x="340" y="50">limit 512Mi</text>
+  <rect class="rd" x="340" y="80" width="300" height="40" rx="0"/><text class="t ts tr" x="490" y="105">mémoire : OOMKilled · CPU : ralenti</text>
+  <text class="t ts tg" x="115" y="160">garanti, réservé sur le node</text>
+  <text class="t ts" x="265" y="160">« burst » si le node a de la place</text>
+</svg>
+<figcaption>Entre la request et la limit, le conteneur peut consommer plus si le node a de la marge, sans garantie.</figcaption>
+</figure>
+
+<h2>Les classes de QoS</h2>
+<p>Selon ses requests et limits, Kubernetes range chaque Pod dans une <strong>classe de qualité de service</strong>. Quand un node manque de mémoire, le kubelet <strong>expulse</strong> (<em>evict</em>) les Pods dans cet ordre :</p>
+<div class="table-wrap"><table>
+<tr><th>Classe</th><th>Condition</th><th>Expulsé</th></tr>
+<tr><td><strong>BestEffort</strong></td><td>Aucune request ni limit</td><td>En premier</td></tr>
+<tr><td><strong>Burstable</strong></td><td>Au moins une request ou une limit, mais pas égales partout</td><td>Ensuite</td></tr>
+<tr><td><strong>Guaranteed</strong></td><td>Request = limit pour le CPU et la mémoire, dans tous les conteneurs</td><td>En dernier</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Requests → scheduler. Limits → kubelet/noyau.</strong> L'inversion est un grand classique.</li>
+<li><strong>Dépasser la limit CPU ne tue pas</strong> le conteneur : il est ralenti. Seule la mémoire provoque un <code>OOMKilled</code>.</li>
+<li>Sans requests, le scheduler place les Pods « à l'aveugle », et l'autoscaling HPA basé sur le CPU ne fonctionne pas.</li>
+<li><code>256M</code> (10⁶ octets) ≠ <code>256Mi</code> (2²⁰ octets).</li>
+<li>Un <strong>LimitRange</strong> peut imposer des valeurs par défaut aux conteneurs qui n'en déclarent pas.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Request</strong> = réservation garantie, utilisée par le <strong>scheduler</strong>.</li>
+<li><strong>Limit</strong> = plafond, appliqué à l'exécution via les <strong>cgroups</strong>.</li>
+<li>Dépassement : CPU → <strong>throttling</strong>, mémoire → <strong>OOMKilled</strong>.</li>
+<li>Classes de QoS : <strong>Guaranteed</strong> &gt; <strong>Burstable</strong> &gt; <strong>BestEffort</strong> (expulsé en premier).</li>
+<li>Unités : <code>m</code> pour le CPU, <code>Mi</code>/<code>Gi</code> pour la mémoire.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu retrouves les <strong>cgroups</strong> <span class="spiral">🔁 Containerization</span> : Kubernetes les configure pour toi à partir des limits. <code>OOMKilled</code> reviendra en <span class="spiral">🔁 Troubleshooting</span>, et les requests sont indispensables à l'<strong>autoscaling</strong> (fin de ce sous-domaine). Mais d'abord : comment <em>choisir</em> sur quels nodes un Pod a le droit d'aller ?</p></div>
+</main>
+</body>
+</html>

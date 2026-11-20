@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Créer des ConfigMaps · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/04-configmaps/01-creer-des-configmaps"></script>
+</head>
+<body>
+<main class="content">
+<h1>Créer des ConfigMaps</h1>
+<p class="lead">Quatre sources possibles : des valeurs, des fichiers, un dossier, un fichier <code>.env</code>. Chacune donne des clés différentes, et l'examen vérifie les clés.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La configuration de <code>fidelite</code> tient en trois morceaux : quelques réglages (<code>TAUX=10</code>, <code>SEUIL=100</code>), un fichier <code>regles.yaml</code> écrit par le marketing, et un <code>.env</code> hérité du poste de Nora. Malik : « Trois sources, une commande chacune. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : d'où viennent les clés ?</span>
+<ul>
+<li><code>--from-literal=TAUX=10</code> : clé <code>TAUX</code>, valeur <code>10</code>.</li>
+<li><code>--from-file=regles.yaml</code> : clé = <strong>nom du fichier</strong> (<code>regles.yaml</code>), valeur = tout son contenu. <code>--from-file=regles=regles.yaml</code> choisit le nom de la clé.</li>
+<li><code>--from-file=dossier/</code> : une clé par fichier du dossier.</li>
+<li><code>--from-env-file=app.env</code> : une clé par ligne <code>CLÉ=valeur</code> du fichier.</li>
+<li><code>immutable: true</code> : plus de modification possible (moins de charge pour l'API, pas de changement accidentel). Taille maximale d'un ConfigMap : 1 Mio.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="Sources d'un ConfigMap">
+  <rect class="b" x="10" y="15" width="220" height="30" rx="6"/><text class="t ts tm" x="120" y="35">--from-literal=TAUX=10</text>
+  <rect class="b" x="10" y="55" width="220" height="30" rx="6"/><text class="t ts tm" x="120" y="75">--from-file=regles.yaml</text>
+  <rect class="b" x="10" y="95" width="220" height="30" rx="6"/><text class="t ts tm" x="120" y="115">--from-env-file=app.env</text>
+  <rect class="cp" x="300" y="15" width="370" height="110" rx="8"/><text class="t tb" x="485" y="37">data:</text>
+  <text class="ts tm" x="320" y="60">TAUX: "10"</text><text class="ts tm" x="320" y="82">regles.yaml: | (tout le fichier)</text><text class="ts tm" x="320" y="104">LOG_LEVEL: "info"   (une clé par ligne)</text>
+  <path class="ln" d="M230,30 H297"/><path class="ln" d="M230,70 H297"/><path class="ln" d="M230,110 H297"/>
+  <text class="t ts" x="340" y="150">Toutes les valeurs sont des chaînes de caractères.</text>
+</svg>
+<figcaption>La source décide des clés : à vérifier avec <code>kubectl describe cm</code>.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k create configmap fidelite-config -n fidelite \
+    --from-literal=TAUX=10 --from-literal=SEUIL=100 \
+    --from-file=regles=config/regles.yaml
+$ k create configmap fidelite-env -n fidelite --from-env-file=app.env
+$ k get cm fidelite-config -n fidelite -o yaml
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fidelite-config
+  namespace: fidelite
+data:
+  SEUIL: "100"
+  TAUX: "10"
+  regles: |
+    bonus:
+      mardi: 2
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : modifier un ConfigMap existant</span>
+<pre><code class="sh">
+$ k create cm fidelite-config -n fidelite --from-literal=TAUX=12 --from-literal=SEUIL=100 \
+    --from-file=regles=config/regles.yaml $do | k apply -f -       # régénérer puis appliquer
+$ k edit cm fidelite-config -n fidelite                            # ou à la main
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée le ConfigMap <code>fidelite-web</code> avec la clé <code>MODE=prod</code> et le contenu de <code>/opt/course/12/accueil.html</code> sous la clé <code>index.html</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create configmap fidelite-web -n fidelite --from-literal=MODE=prod \
+    --from-file=index.html=/opt/course/12/accueil.html
+$ k describe cm fidelite-web -n fidelite      # clés MODE et index.html
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>--from-file=/chemin/accueil.html</code> donne la clé <code>accueil.html</code>, pas <code>index.html</code>.</li>
+<li><code>--from-env-file</code> et <code>--from-file</code> d'un <code>.env</code> : résultat très différent (plusieurs clés ou une seule).</li>
+<li>Dans un YAML, <code>TAUX: 10</code> sans guillemets : refusé (les valeurs doivent être des chaînes).</li>
+<li>Un ConfigMap <code>immutable</code> ne peut qu'être supprimé et recréé.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>literal (clé=valeur), file (clé = nom du fichier, ou <code>clé=fichier</code>), dossier, env-file.</li>
+<li>Valeurs = chaînes.</li>
+<li>Vérifier les clés avec <code>describe</code> ou <code>-o yaml</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Présentés en <span class="spiral">🔁 KCNA (ConfigMap et Secret)</span>. Page suivante : les injecter dans l'application.</p></div>
+</main>
+</body>
+</html>

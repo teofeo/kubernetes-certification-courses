@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Pod · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/07-pod"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le Pod</h1>
+<p class="lead">La plus petite unité que Kubernetes sait déployer. Pas un conteneur : une petite <em>capsule</em> qui peut en contenir un ou plusieurs.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik veut ajouter au service <code>commandes</code> un petit programme qui envoie ses fichiers de logs vers le système central. Ce programme doit lire les mêmes fichiers, être déployé en même temps, sur la même machine. Faut-il le mettre dans la même image ?</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>Pod</strong> est un groupe de <strong>un ou plusieurs conteneurs</strong> qui :</p>
+<ul>
+<li>sont <strong>toujours placés ensemble</strong>, sur le même node ;</li>
+<li><strong>partagent le même réseau</strong> : une seule adresse IP pour le Pod, et les conteneurs se parlent via <code>localhost</code> ;</li>
+<li>peuvent <strong>partager des volumes</strong> (des dossiers communs) ;</li>
+<li>naissent et meurent <strong>ensemble</strong>.</li>
+</ul>
+<p>Dans 90 % des cas, un Pod contient <strong>un seul conteneur</strong>. On en met plusieurs seulement s'ils sont <strong>intimement liés</strong>.</p>
+</div>
+
+<div class="box analogy"><span class="box-title">🫛 L'analogie</span>
+<p><em>Pod</em> veut dire « cosse » en anglais (comme une cosse de petits pois), et aussi un groupe de baleines. Les petits pois d'une même cosse grandissent ensemble et partagent la même enveloppe.</p></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Un Pod avec deux conteneurs">
+  <rect class="pd" x="120" y="15" width="440" height="200" rx="16"/>
+  <text class="t tb to" x="340" y="40">Pod « commandes » · IP 10.244.1.17</text>
+  <rect class="b" x="150" y="60" width="170" height="70" rx="10"/><text class="t tb" x="235" y="88">api</text><text class="t ts" x="235" y="108">conteneur principal :8080</text>
+  <rect class="b" x="360" y="60" width="170" height="70" rx="10"/><text class="t tb" x="445" y="88">log-shipper</text><text class="t ts" x="445" y="108">sidecar</text>
+  <path class="ln" d="M320,95 H356" style="marker-start:url(#arr)"/><text class="t ts" x="340" y="148">localhost</text>
+  <rect class="pu" x="200" y="160" width="280" height="40" rx="8"/><text class="t" x="340" y="185">volume partagé /var/log/app</text>
+  <path class="ln2" d="M235,130 L280,160"/><path class="ln2" d="M445,130 L400,160"/>
+</svg>
+<figcaption>Une seule IP pour le Pod. Les conteneurs partagent le réseau (<code>localhost</code>) et peuvent partager des volumes.</figcaption>
+</figure>
+
+<h2>Les motifs multi-conteneurs</h2>
+<ul>
+<li><strong>Init containers</strong> : ils s'exécutent <strong>avant</strong> les conteneurs principaux, un par un, et doivent réussir. Exemple : attendre que la base de données réponde, ou préparer un fichier.</li>
+<li><strong>Sidecar</strong> : un conteneur auxiliaire qui tourne <strong>à côté</strong> du principal, tout au long de sa vie. Exemples : envoi des logs, proxy de service mesh. Kubernetes les gère nativement (un init container avec <code>restartPolicy: Always</code>).</li>
+<li>Autres noms rencontrés : <em>ambassador</em> (un proxy vers l'extérieur) et <em>adapter</em> (qui transforme la sortie du principal).</li>
+</ul>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: commandes
+  labels:
+    app: commandes
+spec:
+  initContainers:
+  - name: attendre-postgres             # s'exécute d'abord, doit se terminer avec succès
+    image: busybox:1.36
+    command: ["sh", "-c", "until nc -z postgres 5432; do sleep 2; done"]
+  containers:
+  - name: api                           # le conteneur principal
+    image: registry.cloudpizza.fr/commandes:1.1
+    ports:
+    - containerPort: 8080
+    volumeMounts:
+    - name: logs
+      mountPath: /var/log/app
+  - name: log-shipper                   # le sidecar lit les mêmes fichiers
+    image: fluent/fluent-bit:3.0
+    volumeMounts:
+    - name: logs
+      mountPath: /var/log/app
+  volumes:
+  - name: logs
+    emptyDir: {}                        # dossier vide, partagé, qui vit et meurt avec le Pod
+</code></pre>
+
+<h2>La vie d'un Pod</h2>
+<div class="table-wrap"><table>
+<tr><th>Phase</th><th>Signification</th></tr>
+<tr><td><code>Pending</code></td><td>Accepté par le cluster, mais pas encore prêt : en attente de placement, ou image en cours de téléchargement.</td></tr>
+<tr><td><code>Running</code></td><td>Placé sur un node, au moins un conteneur tourne.</td></tr>
+<tr><td><code>Succeeded</code></td><td>Tous les conteneurs se sont terminés avec succès (typique d'un Job).</td></tr>
+<tr><td><code>Failed</code></td><td>Tous les conteneurs sont terminés, et au moins un a échoué.</td></tr>
+<tr><td><code>Unknown</code></td><td>Impossible de connaître l'état (le node ne répond plus).</td></tr>
+</table></div>
+<p>Le kubelet peut aussi surveiller la santé des conteneurs avec des <strong>sondes</strong> (<em>probes</em>) :</p>
+<ul>
+<li><strong>liveness</strong> : « es-tu vivant ? » Si non, le conteneur est <strong>redémarré</strong>.</li>
+<li><strong>readiness</strong> : « es-tu prêt à recevoir du trafic ? » Si non, le Pod est <strong>retiré des Services</strong>, sans redémarrage.</li>
+<li><strong>startup</strong> : « as-tu fini de démarrer ? » Les autres sondes attendent qu'elle réussisse.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un Pod est éphémère et non réparé.</strong> S'il meurt ou si son node tombe, il n'est pas « ressuscité » : un controller (comme un ReplicaSet) en crée un <strong>nouveau</strong>, avec un autre nom et une autre IP.</li>
+<li><strong>On ne crée presque jamais de Pod à la main</strong> en production : on utilise un Deployment, un StatefulSet, un Job…</li>
+<li>Ne mets pas <code>front</code> et <code>commandes</code> dans le même Pod « pour simplifier » : ils ne pourraient plus être mis à l'échelle séparément.</li>
+<li><strong>Liveness ≠ readiness</strong> : l'une redémarre, l'autre retire du trafic.</li>
+<li>Les conteneurs d'un Pod partagent l'IP : deux conteneurs du même Pod <strong>ne peuvent pas écouter le même port</strong>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Le Pod est la <strong>plus petite unité déployable</strong> de Kubernetes.</li>
+<li>Un ou plusieurs conteneurs, toujours sur le même node, avec <strong>la même IP</strong> (<code>localhost</code>) et des volumes partagés.</li>
+<li>Motifs : <strong>init container</strong> (avant), <strong>sidecar</strong> (à côté).</li>
+<li>Phases : Pending, Running, Succeeded, Failed, Unknown.</li>
+<li>Sondes : liveness (redémarre), readiness (retire du trafic), startup (protège le démarrage).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Un Pod seul est fragile. Pour en garder toujours 3 et les mettre à jour sans coupure, il faut un « gestionnaire de Pods » : le <strong>ReplicaSet</strong> et le <strong>Deployment</strong>. Le <code>emptyDir</code> reviendra en <span class="spiral">🔁 Storage</span>, et les états des Pods en <span class="spiral">🔁 Troubleshooting</span>.</p></div>
+</main>
+</body>
+</html>

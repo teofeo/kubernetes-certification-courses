@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les rôles du cloud native · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/03-community-and-collaboration/03-les-roles-du-cloud-native"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les rôles du cloud native</h1>
+<p class="lead">DevOps, SRE, Platform Engineer, DevSecOps, FinOps… Des noms de métiers qui sont d'abord des façons de travailler ensemble.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza a grandi : 40 pizzerias, 15 personnes dans l'équipe technique. Sofia doit réorganiser l'équipe. « Il nous faut un DevOps ? Un SRE ? Une équipe plateforme ? C'est quoi la différence ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Le cloud native a fait tomber le mur entre « ceux qui développent » et « ceux qui exploitent ». Les rôles s'organisent autour de <strong>responsabilités partagées</strong> et d'<strong>automatisation</strong>.</p>
+</div>
+
+<h2>Les principaux rôles</h2>
+<div class="table-wrap"><table>
+<tr><th>Rôle</th><th>Sa mission</th><th>Chez CloudPizza</th></tr>
+<tr><td><strong>Développeur</strong></td><td>Écrire les applications, les conteneuriser, définir leurs besoins (sondes, ressources, configuration). « You build it, you run it. »</td><td>Malik</td></tr>
+<tr><td><strong>DevOps</strong></td><td>À l'origine, une <strong>culture</strong> plus qu'un poste : collaboration dev/ops, automatisation, CI/CD, petits changements fréquents. Le titre désigne souvent celui qui construit les pipelines et l'infrastructure as code.</td><td>Toute l'équipe</td></tr>
+<tr><td><strong>SRE</strong> (<em>Site Reliability Engineer</em>)</td><td>Appliquer l'ingénierie logicielle à l'exploitation : fiabilité, <strong>SLO et budgets d'erreur</strong>, automatisation des tâches répétitives (le <em>toil</em>), astreintes, post-mortems sans recherche de coupable.</td><td>Jade</td></tr>
+<tr><td><strong>Platform Engineer</strong></td><td>Construire une <strong>plateforme interne</strong> (IDP, <em>Internal Developer Platform</em>) en libre-service : modèles de déploiement, « chemins balisés » (<em>golden paths</em>), portail développeur (par exemple <strong>Backstage</strong>, projet CNCF). La plateforme est traitée comme un produit, dont les développeurs sont les clients.</td><td>La future équipe de Jade</td></tr>
+<tr><td><strong>Cloud Architect</strong></td><td>Concevoir l'architecture d'ensemble : choix des services, résilience, sécurité, coûts.</td><td>Sofia</td></tr>
+<tr><td><strong>DevSecOps / Security Engineer</strong></td><td>Intégrer la sécurité <strong>dès le début</strong> (<em>shift left</em>) : scans dans la CI, politiques, gestion des identités et des secrets.</td><td>Recrutement prévu</td></tr>
+<tr><td><strong>FinOps Practitioner</strong></td><td>Rendre les coûts cloud visibles et optimisés, en lien avec les équipes.</td><td>Mission partagée avec Bruno</td></tr>
+</table></div>
+
+<h2>🗺️ Le schéma : la plateforme interne</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 240" role="img" aria-label="Équipe plateforme et équipes produit">
+  <rect class="pd" x="30" y="20" width="180" height="50" rx="10"/><text class="t tb" x="120" y="50">équipe commandes</text>
+  <rect class="pd" x="250" y="20" width="180" height="50" rx="10"/><text class="t tb" x="340" y="50">équipe paiement</text>
+  <rect class="pd" x="470" y="20" width="180" height="50" rx="10"/><text class="t tb" x="560" y="50">équipe livraison</text>
+  <rect class="cp" x="30" y="105" width="620" height="60" rx="12"/><text class="t tb" x="340" y="130">Plateforme interne (libre-service)</text><text class="t ts" x="340" y="150">portail Backstage · modèles CI/CD · GitOps · observabilité · sécurité par défaut</text>
+  <rect class="nd" x="30" y="190" width="620" height="40" rx="10"/><text class="t" x="340" y="215">Kubernetes · cloud · réseau · stockage</text>
+  <path class="ln" d="M120,70 V101"/><path class="ln" d="M340,70 V101"/><path class="ln" d="M560,70 V101"/>
+  <text class="t ts" x="640" y="95" style="text-anchor:end">les équipes se servent elles-mêmes</text>
+</svg>
+<figcaption>L'équipe plateforme réduit la charge cognitive des développeurs : ils n'ont pas à devenir experts de Kubernetes.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : un post-mortem sans coupable</h2>
+<pre><code class="txt">
+Post-mortem · panne du paiement · 14/11 · 19 h 40-20 h 05 (25 min)
+Impact      : 320 commandes refusées, budget d'erreur du mois consommé à 60 %
+Chronologie : 19:38 déploiement v2.3 → 19:40 alerte taux d'erreur → 19:52 cause identifiée → 20:05 rollback
+Cause       : certificat de la banque non embarqué dans la nouvelle image distroless
+Pourquoi ce n'est pas « la faute de Malik » : aucun test ne vérifiait l'appel HTTPS sortant
+Actions     : ✅ test d'intégration TLS dans la CI   ✅ canary à 5 % pour le paiement
+              ✅ alerte plus rapide (seuil 2 minutes)
+</code></pre>
+<p>Le principe <em>blameless</em> (sans recherche de coupable) : on corrige le <strong>système</strong>, pas les personnes. C'est ce qui permet de parler franchement des erreurs, et donc d'apprendre.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>DevOps est d'abord une culture</strong>, pas seulement un intitulé de poste ou un outil.</li>
+<li><strong>Les SLO et budgets d'erreur sont le cœur du métier de SRE.</strong></li>
+<li><strong>Platform engineering = une plateforme interne en libre-service</strong>, traitée comme un produit pour les développeurs.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>DevOps</strong> : culture de collaboration et d'automatisation.</li>
+<li><strong>SRE</strong> : fiabilité par l'ingénierie (SLO, budget d'erreur, toil, post-mortems sans coupable).</li>
+<li><strong>Platform Engineer</strong> : plateforme interne en libre-service (Backstage, golden paths).</li>
+<li>Aussi : Cloud Architect, DevSecOps (<em>shift left</em>), FinOps.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les SLO <span class="spiral">🔁 Observability</span>, la CI/CD et le GitOps <span class="spiral">🔁 Application Delivery</span>, le canary <span class="spiral">🔁 Stratégies</span>… Ce post-mortem résume tout le parcours. 🎉 <strong>Tu as terminé tout le programme de la KCNA !</strong> Fais le dernier quiz, puis direction la <strong>Révision</strong> : carte mentale, examen blanc et mes erreurs.</p></div>
+</main>
+</body>
+</html>

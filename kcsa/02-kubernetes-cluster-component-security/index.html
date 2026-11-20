@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 2 : Kubernetes Cluster Component Security · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCSA · Domaine 2</span><span class="badge muted">22 % de l'examen</span></div>
+<h1>Domaine 2 : Kubernetes Cluster Component Security</h1>
+<p class="lead">On fait le tour du cluster, pièce par pièce. Pour chaque composant : ce qu'il expose, ce qu'un attaquant gagnerait à le compromettre, et les réglages qui le protègent.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p>Les mécanismes du domaine 3 sont en place. Jade lance <strong>kube-bench</strong> sur le cluster : 23 points en échec. « Port read-only du kubelet ouvert, profiling activé sur le scheduler, kubeconfig de kube-proxy lisible par tous… » Inès : « On les reprend composant par composant. »</p>
+</div>
+
+<h2>🗺️ La carte des composants et de leurs ports</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Composants du cluster et leurs ports">
+  <rect class="cp" x="10" y="10" width="400" height="160" rx="14"/><text class="tb tc" x="24" y="32">Control plane</text>
+  <rect class="b" x="30" y="45" width="160" height="50" rx="8"/><text class="t tb" x="110" y="66">kube-apiserver</text><text class="t ts tm" x="110" y="84">6443</text>
+  <rect class="b" x="220" y="45" width="170" height="50" rx="8"/><text class="t tb" x="305" y="66">etcd</text><text class="t ts tm" x="305" y="84">2379 client · 2380 peer</text>
+  <rect class="b" x="30" y="105" width="160" height="50" rx="8"/><text class="t tb" x="110" y="126">controller-manager</text><text class="t ts tm" x="110" y="144">10257</text>
+  <rect class="b" x="220" y="105" width="170" height="50" rx="8"/><text class="t tb" x="305" y="126">scheduler</text><text class="t ts tm" x="305" y="144">10259</text>
+  <rect class="nd" x="430" y="10" width="240" height="240" rx="14"/><text class="tb tg" x="444" y="32">Worker node</text>
+  <rect class="b" x="450" y="45" width="200" height="44" rx="8"/><text class="t tb" x="550" y="64">kubelet</text><text class="t ts tm" x="550" y="81">10250 (10255 read-only ⚠️)</text>
+  <rect class="b" x="450" y="97" width="200" height="44" rx="8"/><text class="t tb" x="550" y="116">container runtime</text><text class="t ts tm" x="550" y="133">socket unix</text>
+  <rect class="b" x="450" y="149" width="200" height="44" rx="8"/><text class="t tb" x="550" y="168">kube-proxy</text><text class="t ts tm" x="550" y="185">10249 · 10256</text>
+  <rect class="pd" x="450" y="201" width="200" height="40" rx="8"/><text class="t ts" x="550" y="225">Pods · CNI · volumes</text>
+  <rect class="gr" x="10" y="190" width="180" height="56" rx="10"/><text class="t tb" x="100" y="214">👩 client</text><text class="t ts" x="100" y="232">kubectl + kubeconfig</text>
+  <path class="ln" d="M190,218 C230,218 230,90 110,96"/>
+  <path class="ln" d="M190,70 H216"/><path class="ln" d="M110,95 V101"/>
+  <path class="ln" d="M410,70 H446"/>
+</svg>
+<figcaption>Chaque port est une porte. Le domaine 2 vérifie qu'elle est fermée, ou gardée.</figcaption>
+</figure>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>API Server (2.1)</strong> puis <strong>Etcd (2.8)</strong> : le cœur du cluster et sa mémoire.</li>
+<li><strong>Controller Manager (2.2)</strong> et <strong>Scheduler (2.3)</strong> : les autres composants du control plane.</li>
+<li><strong>Kubelet (2.4)</strong>, <strong>Container Runtime (2.5)</strong>, <strong>Pod (2.7)</strong> : ce qui tourne sur les nodes.</li>
+<li><strong>KubeProxy (2.6)</strong> et <strong>Container Networking (2.9)</strong> : le réseau.</li>
+<li><strong>Storage (2.11)</strong> : les volumes et les données.</li>
+<li><strong>Client Security (2.10)</strong> : le poste de l'administrateur et son kubeconfig.</li>
+</ol>
+
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

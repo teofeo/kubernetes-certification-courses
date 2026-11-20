@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lire les états des Pods · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/04-troubleshooting/02-lire-les-etats-des-pods"></script>
+</head>
+<body>
+<main class="content">
+<h1>Lire les états des Pods</h1>
+<p class="lead">La colonne STATUS de <code>kubectl get pods</code> est un diagnostic en un mot. Encore faut-il savoir le traduire.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade affiche les Pods. Cinq d'entre eux montrent des statuts différents, et aucun n'est <code>Running</code>. Pour chacun, elle doit savoir où chercher.</p>
+<pre><code class="sh">
+$ kubectl get pods -n cloudpizza
+NAME                READY   STATUS                       RESTARTS      AGE
+front-7c9…          0/1     ImagePullBackOff             0             3m
+commandes-5d…       0/1     CrashLoopBackOff             6 (40s ago)   8m
+paiement-8f…        0/1     CreateContainerConfigError   0             2m
+cuisine-6c…         0/1     Pending                      0             10m
+livraison-4a…       0/1     OOMKilled                    3 (5s ago)    6m
+</code></pre>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>STATUS affiche soit la <strong>phase</strong> du Pod (Pending, Running, Succeeded, Failed), soit, plus souvent, la <strong>raison</strong> pour laquelle un conteneur est en attente ou s'est arrêté. Deux autres colonnes complètent le tableau : <strong>READY</strong> (conteneurs prêts / total) et <strong>RESTARTS</strong> (nombre de redémarrages).</p>
+</div>
+
+<h2>Le dictionnaire des statuts</h2>
+<div class="table-wrap"><table>
+<tr><th>Statut</th><th>Ce qui se passe</th><th>Causes fréquentes</th><th>Où regarder</th></tr>
+<tr><td><code>Pending</code></td><td>Le Pod n'est pas encore placé (ou attend un volume)</td><td>Ressources insuffisantes, taint, nodeSelector, PVC non lié</td><td><code>describe</code> → <code>FailedScheduling</code></td></tr>
+<tr><td><code>ContainerCreating</code></td><td>Placé, conteneur en préparation</td><td>Téléchargement de l'image, montage de volume, réseau</td><td><code>describe</code> → events</td></tr>
+<tr><td><code>ErrImagePull</code> / <code>ImagePullBackOff</code></td><td>Impossible de tirer l'image ; Kubernetes réessaie en espaçant les tentatives</td><td>Nom ou tag faux, registre privé sans identifiants, registre injoignable</td><td><code>describe</code> → events</td></tr>
+<tr><td><code>CreateContainerConfigError</code></td><td>La configuration du conteneur est invalide</td><td>ConfigMap ou Secret référencé introuvable</td><td><code>describe</code> → events</td></tr>
+<tr><td><code>CrashLoopBackOff</code></td><td>Le conteneur démarre, plante, est relancé… en boucle, avec une attente croissante</td><td>Bug, configuration manquante, dépendance absente, liveness trop stricte</td><td><code>logs --previous</code></td></tr>
+<tr><td><code>OOMKilled</code></td><td>Tué pour dépassement de sa limite mémoire</td><td>Limite trop basse, fuite mémoire</td><td><code>describe</code> (Last State), <code>top</code></td></tr>
+<tr><td><code>Error</code></td><td>Le conteneur s'est terminé avec un code d'erreur</td><td>Erreur de l'application</td><td><code>logs</code></td></tr>
+<tr><td><code>Completed</code></td><td>Terminé avec succès</td><td>Normal pour un Job</td><td>Rien à faire</td></tr>
+<tr><td><code>Terminating</code></td><td>En cours d'arrêt</td><td>Normal ; si ça dure : finalizer, node injoignable</td><td><code>describe</code></td></tr>
+<tr><td><code>Evicted</code></td><td>Expulsé par le kubelet</td><td>Node à court de mémoire ou de disque</td><td><code>describe</code>, état du node</td></tr>
+</table></div>
+
+<h2>Les codes de sortie utiles</h2>
+<ul>
+<li><code>0</code> : succès.</li>
+<li><code>1</code> (ou autre petit nombre) : erreur de l'application.</li>
+<li><code>137</code> = 128 + 9 (SIGKILL) : tué de force, très souvent par l'<strong>OOM killer</strong>.</li>
+<li><code>143</code> = 128 + 15 (SIGTERM) : arrêt demandé proprement (suppression, mise à jour).</li>
+</ul>
+
+<h2>🔍 L'exemple concret : READY et RESTARTS</h2>
+<pre><code class="sh">
+NAME             READY   STATUS    RESTARTS
+commandes-5d…    0/1     Running   0          # tourne mais PAS prêt → readinessProbe en échec
+                                              #   → il ne reçoit pas de trafic du Service
+front-7c…        1/1     Running   14         # prêt, mais redémarre souvent → liveness ? OOM ?
+paiement-8f…     1/2     Running   0          # 1 conteneur sur 2 prêt (le sidecar ? l'appli ?)
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>CrashLoopBackOff n'est pas une cause</strong>, c'est un symptôme : « ça plante en boucle ». La cause est dans les <strong>logs du conteneur précédent</strong>.</li>
+<li><strong>ImagePullBackOff : on lit les events</strong>, pas les logs (le conteneur n'a jamais démarré, il n'y a pas de logs).</li>
+<li><strong>Pending ≠ ContainerCreating</strong> : le premier n'est pas placé, le second l'est.</li>
+<li><code>Running</code> avec <code>0/1</code> en READY = la readiness échoue.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Pending</strong> → placement ou PVC. <strong>ImagePullBackOff</strong> → image ou registre. <strong>CreateContainerConfigError</strong> → ConfigMap/Secret manquant.</li>
+<li><strong>CrashLoopBackOff</strong> → l'application plante : <code>logs --previous</code>.</li>
+<li><strong>OOMKilled</strong> (code 137) → limite mémoire dépassée.</li>
+<li>READY et RESTARTS complètent le diagnostic.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu retrouves les phases du Pod et les sondes <span class="spiral">🔁 Le Pod</span>, l'OOM kill <span class="spiral">🔁 Requests et limits</span>, et les registres <span class="spiral">🔁 Containerization</span>. Le statut oriente l'enquête. Pour trouver la cause, il faut lire les détails : <code>describe</code>, events et logs.</p></div>
+</main>
+</body>
+</html>

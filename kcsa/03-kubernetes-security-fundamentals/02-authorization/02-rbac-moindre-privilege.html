@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RBAC et moindre privilège · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/02-authorization/02-rbac-moindre-privilege"></script>
+</head>
+<body>
+<main class="content">
+<h1>RBAC et moindre privilège</h1>
+<p class="lead">RBAC est simple à écrire et facile à rendre dangereux. Certains droits, en apparence anodins, permettent en réalité de devenir administrateur du cluster.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le Role de <code>livraison</code> avant l'incident : <code>resources: ["*"]</code>, <code>verbs: ["*"]</code>, « parce qu'au début ça ne marchait pas ». Inès : « Ce Role pouvait lire les Secrets <em>et</em> créer des Pods. Les deux ingrédients de l'escalade. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : quatre objets, et des droits ciblés</span>
+<ul>
+<li><strong>Role</strong> (dans un namespace) / <strong>ClusterRole</strong> (cluster entier ou réutilisable) : <em>quoi</em> est permis.</li>
+<li><strong>RoleBinding</strong> / <strong>ClusterRoleBinding</strong> : <em>à qui</em> on le donne.</li>
+<li>Un <strong>RoleBinding</strong> peut référencer un <strong>ClusterRole</strong> : les droits s'appliquent alors <strong>dans le seul namespace</strong> du binding.</li>
+<li>Moindre privilège : verbes et ressources précis, <code>resourceNames</code> si possible, jamais de <code>*</code>, et le moins de ClusterRoleBindings possible.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Role et RoleBinding versus ClusterRole et ClusterRoleBinding">
+  <rect class="zone" x="10" y="10" width="420" height="180" rx="12"/><text class="ts" x="22" y="28">namespace cloudpizza</text>
+  <rect class="pu" x="30" y="45" width="150" height="56" rx="10"/><text class="t tb" x="105" y="68">Role</text><text class="t ts" x="105" y="86">get configmaps</text>
+  <rect class="nd" x="250" y="45" width="160" height="56" rx="10"/><text class="t tb" x="330" y="68">RoleBinding</text><text class="t ts" x="330" y="86">→ SA livraison</text>
+  <path class="ln" d="M250,73 H184"/>
+  <rect class="nd" x="250" y="120" width="160" height="56" rx="10"/><text class="t tb" x="330" y="143">RoleBinding</text><text class="t ts" x="330" y="161">→ groupe devs</text>
+  <rect class="pu" x="470" y="120" width="200" height="56" rx="10"/><text class="t tb" x="570" y="143">ClusterRole « view »</text><text class="t ts" x="570" y="161">droits limités à ce namespace</text>
+  <path class="ln" d="M410,148 H466"/>
+  <rect class="rd" x="470" y="30" width="200" height="56" rx="10"/><text class="t tb" x="570" y="53">ClusterRoleBinding</text><text class="t ts" x="570" y="71">= tout le cluster ⚠️</text>
+</svg>
+<figcaption>Un RoleBinding vers un ClusterRole réutilise ses règles, mais seulement dans le namespace du binding.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : le Role corrigé</h2>
+<pre><code class="yaml">
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: livraison-config
+  namespace: cloudpizza
+rules:
+- apiGroups: [""]                    # groupe core
+  resources: ["configmaps"]
+  resourceNames: ["livraison-zones"] # un seul objet précis
+  verbs: ["get", "watch"]            # lecture seulement
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: livraison-config
+  namespace: cloudpizza
+subjects:
+- kind: ServiceAccount
+  name: livraison
+  namespace: cloudpizza
+roleRef:
+  kind: Role
+  name: livraison-config
+  apiGroup: rbac.authorization.k8s.io
+</code></pre>
+
+<h2>Les droits qui valent « admin »</h2>
+<div class="table-wrap"><table>
+<tr><th>Droit</th><th>Pourquoi c'est dangereux</th></tr>
+<tr><td><code>*</code> sur les verbes ou les ressources</td><td>Inclut tous les droits présents <em>et futurs</em></td></tr>
+<tr><td><code>get</code> / <code>list</code> / <code>watch</code> sur <code>secrets</code></td><td>Lire tous les mots de passe et jetons du namespace (<code>list</code> renvoie aussi le contenu)</td></tr>
+<tr><td><code>create pods</code> (ou Deployments, Jobs…)</td><td>Monter n'importe quel Secret ou ServiceAccount du namespace ; créer un Pod privilégié si Pod Security ne l'empêche pas</td></tr>
+<tr><td><code>pods/exec</code>, <code>pods/attach</code></td><td>Exécuter des commandes dans les Pods des autres</td></tr>
+<tr><td><code>escalate</code>, <code>bind</code></td><td>Créer ou attribuer des rôles plus puissants que les siens</td></tr>
+<tr><td><code>impersonate</code></td><td>Agir au nom d'un autre utilisateur, groupe ou ServiceAccount</td></tr>
+<tr><td><code>nodes/proxy</code></td><td>Parler directement à l'API des kubelets (exec dans tout Pod du node)</td></tr>
+<tr><td>Modifier les webhooks d'admission</td><td>Intercepter ou modifier tous les objets créés</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>list secrets</code> n'est pas « juste lister les noms » : la réponse contient les <strong>valeurs</strong>.</li>
+<li>RBAC empêche normalement de donner plus de droits qu'on n'en a, <strong>sauf</strong> avec les verbes <code>escalate</code> et <code>bind</code>.</li>
+<li>Les ClusterRoles par défaut <code>admin</code>, <code>edit</code>, <code>view</code> : <code>view</code> ne lit <strong>pas</strong> les Secrets ; <code>edit</code> peut les lire et créer des Pods.</li>
+<li>Penser aussi aux <strong>ClusterRoleBindings</strong> oubliés vers <code>cluster-admin</code> : à auditer régulièrement.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Role/RoleBinding (namespace) d'abord ; ClusterRoleBinding rarement.</li>
+<li>Pas de <code>*</code> ; verbes et ressources précis, <code>resourceNames</code>.</li>
+<li>Droits sensibles : secrets, create pods, exec, escalate, bind, impersonate, nodes/proxy.</li>
+<li>Vérifier avec <code>kubectl auth can-i</code> et auditer régulièrement.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 RBAC</span> a été découvert en KCNA. Ces droits dangereux réapparaissent dans <strong>Privilege Escalation</strong> (4.7) et <strong>Persistence</strong> (4.2). La page suivante regarde ce que protège vraiment un Secret.</p></div>
+</main>
+</body>
+</html>

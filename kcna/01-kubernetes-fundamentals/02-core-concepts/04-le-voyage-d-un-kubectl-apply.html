@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le voyage d'un kubectl apply · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/04-le-voyage-d-un-kubectl-apply"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le voyage d'un <code>kubectl apply</code></h1>
+<p class="lead">Une seule commande, et huit étapes en coulisse. Si tu comprends ce voyage, tu comprends Kubernetes.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade tape <code>kubectl apply -f commandes.yaml</code> pour demander <strong>3 copies</strong> du service <code>commandes</code>. Trois secondes plus tard, trois Pods tournent sur deux nodes différents. Que s'est-il passé ?</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée clé</span>
+<p>Les composants de Kubernetes <strong>ne s'appellent jamais directement</strong>. Ils communiquent en lisant et en écrivant des objets dans l'<strong>API server</strong>, et chacun <strong>surveille</strong> (<em>watch</em>) les objets qui le concernent. C'est comme un tableau d'affichage en cuisine : chacun y lit ce qui le concerne et y note ce qu'il a fait.</p>
+</div>
+
+<h2>🗺️ Le schéma : les 8 étapes</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 380" role="img" aria-label="Séquence d'un kubectl apply">
+  <rect class="gr" x="10" y="20" width="100" height="44" rx="8"/><text class="t tb" x="60" y="47">kubectl</text>
+  <rect class="cp" x="140" y="20" width="120" height="44" rx="8"/><text class="t tb" x="200" y="47">API server</text>
+  <rect class="pu" x="290" y="20" width="80" height="44" rx="8"/><text class="t tb" x="330" y="47">etcd</text>
+  <rect class="b" x="395" y="20" width="130" height="44" rx="8"/><text class="t tb" x="460" y="40">controllers</text><text class="t ts" x="460" y="56">Deploy / RS</text>
+  <rect class="b" x="545" y="20" width="125" height="44" rx="8"/><text class="t tb" x="607" y="47">scheduler</text>
+  <path class="ln2" d="M60,64 V370" style="stroke-dasharray:3 4"/><path class="ln2" d="M200,64 V370" style="stroke-dasharray:3 4"/>
+  <path class="ln2" d="M330,64 V370" style="stroke-dasharray:3 4"/><path class="ln2" d="M460,64 V370" style="stroke-dasharray:3 4"/>
+  <path class="ln2" d="M607,64 V370" style="stroke-dasharray:3 4"/>
+  <path class="ln" d="M60,90 H196"/><text class="t ts" x="128" y="84">① envoie le YAML</text>
+  <path class="ln" d="M200,115 H326"/><text class="t ts" x="265" y="109">② enregistre</text>
+  <path class="ln" d="M456,145 H204"/><text class="t ts" x="330" y="139">③ voit le Deployment → crée un ReplicaSet</text>
+  <path class="ln" d="M456,175 H204"/><text class="t ts" x="330" y="169">④ voit le ReplicaSet → crée 3 Pods</text>
+  <path class="ln" d="M603,210 H204"/><text class="t ts" x="400" y="204">⑤ voit 3 Pods sans node → attribue w1, w1, w2</text>
+  <rect class="nd" x="230" y="245" width="440" height="44" rx="8"/><text class="t tb" x="450" y="265">kubelet de w1 et de w2</text><text class="t ts" x="450" y="281">⑥ voient « leurs » Pods</text>
+  <path class="ln" d="M450,289 V316"/>
+  <rect class="b" x="330" y="318" width="240" height="44" rx="8"/><text class="t" x="450" y="338">⑦ runtime : pull + démarrage</text><text class="t ts" x="450" y="354">⑧ kubelet → API : « Running »</text>
+  <path class="ln" d="M330,340 H204"/>
+</svg>
+<figcaption>Personne ne donne d'ordre à personne : chacun observe l'API server et réagit.</figcaption>
+</figure>
+
+<h2>Étape par étape</h2>
+<ol>
+<li><strong>kubectl</strong> lit le fichier YAML et l'envoie en HTTPS à l'<strong>API server</strong>, avec les identifiants de Jade (lus dans son <em>kubeconfig</em>).</li>
+<li>L'API server <strong>authentifie</strong> Jade, vérifie qu'elle a le <strong>droit</strong> de créer un Deployment, passe la requête aux <strong>contrôleurs d'admission</strong> (qui peuvent la refuser ou la compléter), puis <strong>enregistre</strong> le Deployment dans <strong>etcd</strong>. Pour kubectl, c'est fini : « deployment.apps/commandes created ».</li>
+<li>Le <strong>Deployment controller</strong> voit un nouveau Deployment. Il crée un <strong>ReplicaSet</strong>.</li>
+<li>Le <strong>ReplicaSet controller</strong> voit qu'il faut 3 Pods et qu'il y en a 0. Il crée <strong>3 objets Pod</strong>, encore sans node attribué.</li>
+<li>Le <strong>scheduler</strong> voit 3 Pods « en attente de placement ». Pour chacun, il choisit un node et l'écrit dans l'objet (le champ <code>nodeName</code>).</li>
+<li>Le <strong>kubelet</strong> de chaque node voit qu'un Pod lui est attribué.</li>
+<li>Il demande au <strong>container runtime</strong> (via CRI) de tirer l'image et de démarrer les conteneurs. Le <strong>CNI</strong> donne une IP au Pod.</li>
+<li>Le kubelet <strong>met à jour le statut</strong> du Pod dans l'API : <code>Running</code>.</li>
+</ol>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl apply -f commandes.yaml
+deployment.apps/commandes created          # étape 2 terminée : c'est enregistré, rien ne tourne encore
+
+$ kubectl get pods -o wide --watch          # on observe la suite en direct
+NAME                         STATUS              NODE
+commandes-7d9f8b6c5-abcde    Pending             &lt;none&gt;   # étape 4 : créé, pas encore placé
+commandes-7d9f8b6c5-abcde    Pending             w1       # étape 5 : le scheduler a choisi w1
+commandes-7d9f8b6c5-abcde    ContainerCreating   w1       # étapes 6-7 : le kubelet tire l'image
+commandes-7d9f8b6c5-abcde    Running             w1       # étape 8 : ça tourne
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>« created » ne veut pas dire « ça tourne ».</strong> kubectl rend la main dès que l'objet est enregistré. Le reste se fait ensuite, de façon asynchrone.</li>
+<li>Le <strong>scheduler n'envoie rien au kubelet</strong> : il écrit dans l'API, et le kubelet le lit.</li>
+<li>L'ordre <strong>authentification → autorisation → admission → etcd</strong> est un classique d'examen.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Tous les composants communiquent <strong>via l'API server</strong>, en surveillant (<em>watch</em>) les objets.</li>
+<li>Chemin d'une requête : authentification → autorisation → admission → stockage dans etcd.</li>
+<li>Deployment → ReplicaSet → Pods → scheduler (choix du node) → kubelet → runtime.</li>
+<li>Tout est <strong>asynchrone</strong> : on décrit, puis le système converge.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ce mécanisme, « chacun observe et corrige les écarts », porte un nom : le <strong>modèle déclaratif</strong> et la <strong>boucle de réconciliation</strong>. C'est la page suivante. Le trio authentification / autorisation / admission reviendra en détail en <span class="spiral">🔁 Security</span>.</p></div>
+</main>
+</body>
+</html>

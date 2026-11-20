@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les enquêtes du programme fidélité · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/05-debugging/03-enquetes-fidelite"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les enquêtes du programme fidélité</h1>
+<p class="lead">Cinq pannes réelles du lancement. Pour chacune : les indices, puis la solution dépliable. Essaie de trouver la cause et la commande de correction avant d'ouvrir.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le décor</span>
+<p>Première semaine du programme fidélité. Malik et Nora tiennent le carnet de bord des incidents. Chaque panne mobilise une notion différente de la CKAD.</p>
+</div>
+
+<h2>🕵️ Enquête 1 : le CronJob qui ne tourne jamais</h2>
+<pre><code class="sh">
+$ k get cronjob expiration-points -n fidelite
+NAME                SCHEDULE    TIMEZONE       SUSPEND   ACTIVE   LAST SCHEDULE   AGE
+expiration-points   0 3 * * *   Europe/Paris   True      0        &lt;none&gt;          6d
+</code></pre>
+<details><summary>Voir la solution</summary>
+<p><strong>Cause</strong> : le CronJob est suspendu (<code>SUSPEND True</code>), sans doute depuis un test. <strong>Correction</strong> : <code>k patch cronjob expiration-points -n fidelite -p '{"spec":{"suspend":false}}'</code>, puis <code>k create job rattrapage --from=cronjob/expiration-points -n fidelite</code> pour rattraper la nuit manquée.</p></details>
+
+<h2>🕵️ Enquête 2 : les soldes qui disparaissent après chaque redémarrage</h2>
+<pre><code class="sh">
+$ k get pod soldes-0 -n fidelite -o jsonpath='{.spec.volumes}'
+[{"emptyDir":{},"name":"data"}]
+</code></pre>
+<details><summary>Voir la solution</summary>
+<p><strong>Cause</strong> : redis stocke les soldes dans un <code>emptyDir</code>, effacé avec le Pod. <strong>Correction</strong> : un StatefulSet avec <code>volumeClaimTemplates</code> (un PVC par Pod), et rebâtir les soldes depuis postgres (la source de vérité).</p></details>
+
+<h2>🕵️ Enquête 3 : 503 sur l'application mobile après la 1.3</h2>
+<pre><code class="sh">
+$ k get pods -l app=fidelite -n fidelite
+NAME                         READY   STATUS    RESTARTS   AGE
+fidelite-6b…-4kz2p           0/1     Running   0          8m
+$ k describe pod fidelite-6b…-4kz2p -n fidelite | tail -1
+  Warning  Unhealthy  kubelet  Readiness probe failed: Get "http://10.244.2.9:8080/pret": dial tcp 10.244.2.9:8080: connect: connection refused
+$ k logs fidelite-6b…-4kz2p -n fidelite | head -1
+INFO serveur démarré sur :8081
+</code></pre>
+<details><summary>Voir la solution</summary>
+<p><strong>Cause</strong> : la 1.3 écoute sur 8081 ; la readinessProbe, le Service (targetPort) et la NetworkPolicy visent 8080. <strong>Correction</strong> : utiliser un port nommé <code>http</code> dans le conteneur (<code>containerPort: 8081</code>), et <code>port: http</code> / <code>targetPort: http</code> partout ; adapter le port de la NetworkPolicy.</p></details>
+
+<h2>🕵️ Enquête 4 : la campagne refusée</h2>
+<pre><code class="sh">
+$ k apply -f campagne-noel.yaml
+The Campagne "noel" is invalid: spec.multiplicateur: Invalid value: 10: spec.multiplicateur in body should be less than or equal to 5
+</code></pre>
+<details><summary>Voir la solution</summary>
+<p><strong>Cause</strong> : le schéma de la CRD limite <code>multiplicateur</code> à 5. Ce n'est pas un bug : c'est la validation qui protège la marge de Bruno. <strong>Correction</strong> : <code>multiplicateur: 5</code> (ou faire évoluer le schéma de la CRD, après accord de Bruno).</p></details>
+
+<h2>🕵️ Enquête 5 : le Pod qui ne lit plus ses Campagnes</h2>
+<pre><code class="sh">
+$ k logs deploy/fidelite -n fidelite | grep -i campagne | tail -1
+ERROR campagnes.fidelite.cloudpizza.fr is forbidden: User "system:serviceaccount:fidelite:default"
+      cannot list resource "campagnes" in API group "fidelite.cloudpizza.fr" in the namespace "fidelite"
+</code></pre>
+<details><summary>Voir la solution</summary>
+<p><strong>Cause</strong> : après une réécriture du Deployment, <code>serviceAccountName: fidelite</code> a disparu ; les Pods utilisent <code>default</code>, sans droits. <strong>Correction</strong> : <code>k set serviceaccount deployment fidelite fidelite -n fidelite</code>, puis vérifier avec <code>k auth can-i list campagnes.fidelite.cloudpizza.fr -n fidelite --as=system:serviceaccount:fidelite:fidelite</code>.</p></details>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Chaque message d'erreur nomme la pièce en cause : CronJob suspendu, volume éphémère, port, schéma de CRD, identité.</li>
+<li>La correction durable se fait dans les manifestes (Git), pas seulement dans le cluster.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Envie de mener l'enquête pas à pas ? Le chapitre CKAD des <a href="../../../cloudpizza/enquetes.html">enquêtes interactives</a> t'attend. 🎉 Fin du domaine 3, et fin du contenu de la CKAD ! Place à la révision : carte mentale, aide-mémoire, examen blanc et simulation pratique.</p></div>
+</main>
+</body>
+</html>

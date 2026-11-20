@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SBOM, SLSA et preuves · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/06-compliance-and-security-frameworks/03-supply-chain-compliance/01-sbom-et-slsa"></script>
+</head>
+<body>
+<main class="content">
+<h1>SBOM, SLSA et preuves</h1>
+<p class="lead">Les clients et les régulateurs demandent de plus en plus : « De quoi est fait votre logiciel ? » et « Comment a-t-il été construit ? ». Le <strong>SBOM</strong> répond à la première question, <strong>SLSA</strong> et les <strong>attestations</strong> à la seconde.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Une nouvelle faille critique est annoncée dans une bibliothèque XML très répandue. La chaîne d'hôtels écrit à 8 h : « Êtes-vous concernés ? » Grâce aux SBOM de chaque image, Inès répond à 8 h 15 : « Deux services utilisent cette bibliothèque, correctifs déployés à midi. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : inventaire + provenance + niveaux</span>
+<ul>
+<li><strong>SBOM</strong> (Software Bill of Materials) : la liste des ingrédients. Deux formats standard : <strong>SPDX</strong> (Linux Foundation, norme ISO/IEC 5962) et <strong>CycloneDX</strong> (OWASP). Générés par des outils comme <strong>Syft</strong> ou <strong>Trivy</strong>.</li>
+<li><strong>VEX</strong> (Vulnerability Exploitability eXchange) : précise si une vulnérabilité présente dans le SBOM est <em>réellement exploitable</em> dans ce produit, pour éviter les fausses alertes.</li>
+<li><strong>SLSA</strong> (Supply-chain Levels for Software Artifacts, prononcé « salsa ») : un cadre de niveaux pour l'intégrité du <strong>build</strong>. En version 1.0, la piste « Build » va de L0 à L3 : de « aucune garantie » à « build sur une plateforme durcie, isolée, avec provenance signée et infalsifiable ».</li>
+<li><strong>Attestations</strong> (format in-toto) : affirmations signées (provenance, SBOM, résultat de scan) attachées à l'image, vérifiables à l'admission.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Image accompagnée de son SBOM, de sa provenance et de sa signature">
+  <rect class="cp" x="10" y="80" width="140" height="60" rx="10"/><text class="t tb" x="80" y="104">build CI</text><text class="t ts" x="80" y="122">SLSA Build L3</text>
+  <rect class="pd" x="250" y="80" width="170" height="60" rx="10"/><text class="t tb" x="335" y="104">image</text><text class="t ts tm" x="335" y="122">@sha256:9f2c…</text>
+  <rect class="b" x="500" y="10" width="170" height="50" rx="10"/><text class="t ts tb" x="585" y="32">SBOM</text><text class="t ts" x="585" y="48">SPDX / CycloneDX</text>
+  <rect class="b" x="500" y="85" width="170" height="50" rx="10"/><text class="t ts tb" x="585" y="107">provenance</text><text class="t ts" x="585" y="123">source, builder, params</text>
+  <rect class="b" x="500" y="160" width="170" height="50" rx="10"/><text class="t ts tb" x="585" y="182">signature</text><text class="t ts" x="585" y="198">cosign / Notation</text>
+  <path class="ln" d="M150,110 H246"/><path class="ln2" d="M420,100 L500,40"/><path class="ln2" d="M420,110 H500"/><path class="ln2" d="M420,120 L500,180"/>
+  <text class="t ts" x="200" y="170">tout est attaché à l'image dans le registre</text>
+</svg>
+<figcaption>L'image voyage avec ses preuves : de quoi elle est faite, comment elle a été faite, qui l'a faite.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ syft registry.cloudpizza.fr/livraison@sha256:9f2c… -o cyclonedx-json > sbom.json   # générer le SBOM
+$ grype sbom:sbom.json                                     # chercher les CVE à partir du SBOM
+$ cosign attest --type cyclonedx --predicate sbom.json registry.cloudpizza.fr/livraison@sha256:9f2c…
+$ cosign verify-attestation --type slsaprovenance \
+    --certificate-identity-regexp 'https://ci.cloudpizza.fr/.*' \
+    --certificate-oidc-issuer https://ci.cloudpizza.fr registry.cloudpizza.fr/livraison@sha256:9f2c…
+</code></pre>
+
+<h2>Les niveaux SLSA (piste Build, v1.0)</h2>
+<div class="table-wrap"><table>
+<tr><th>Niveau</th><th>Exigence principale</th></tr>
+<tr><td>Build L0</td><td>Aucune garantie</td></tr>
+<tr><td>Build L1</td><td>Une provenance existe (documente comment le paquet a été construit)</td></tr>
+<tr><td>Build L2</td><td>Build sur une plateforme hébergée, provenance <strong>signée</strong> par cette plateforme</td></tr>
+<tr><td>Build L3</td><td>Plateforme de build <strong>durcie</strong> : builds isolés les uns des autres, provenance infalsifiable par les utilisateurs du build</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un SBOM <strong>n'est pas</strong> un scan : c'est un inventaire, qu'on peut ensuite scanner.</li>
+<li><strong>SPDX</strong> et <strong>CycloneDX</strong> sont des formats de SBOM ; <strong>SLSA</strong> est un cadre de niveaux ; <strong>in-toto</strong> est un format d'attestation.</li>
+<li>Un SBOM non signé peut être falsifié : on l'attache comme <strong>attestation signée</strong>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>SBOM : SPDX ou CycloneDX ; outils Syft, Trivy. VEX : exploitabilité réelle.</li>
+<li>SLSA : niveaux d'intégrité du build (L0 à L3).</li>
+<li>Attestations signées (in-toto) vérifiées à l'admission.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Supply chain, Sigstore</span> (5.1) et <span class="spiral">🔁 vérification à l'admission</span> (5.7). Les outils qui produisent tout cela automatiquement sont en 6.4.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les worker nodes · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/03-worker-nodes"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les worker nodes</h1>
+<p class="lead">Les fours de la pizzeria. Chacun a un responsable qui lit les instructions du passe, cuit les pizzas et rapporte ce qui se passe.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade ajoute deux serveurs au cluster de test. Elle se demande ce qu'il faut installer dessus pour qu'ils puissent recevoir les conteneurs de CloudPizza.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>worker node</strong> est une machine (physique ou VM) qui exécute les Pods. Sur chaque node tournent trois composants :</p>
+<ul>
+<li>Le <strong>kubelet</strong>, l'agent de Kubernetes sur le node. Il demande à l'API server quels Pods il doit faire tourner, les lance via le runtime, les surveille et renvoie leur état.</li>
+<li>Le <strong>container runtime</strong> (containerd ou CRI-O), qui lance réellement les conteneurs. Le kubelet lui parle via <strong>CRI</strong>.</li>
+<li><strong>kube-proxy</strong>, qui programme les règles réseau du node (iptables, IPVS…) pour que les <strong>Services</strong> fonctionnent.</li>
+</ul>
+<p>Il faut aussi un <strong>plugin réseau (CNI)</strong>, qui donne une adresse IP à chaque Pod et relie les nodes entre eux.</p>
+</div>
+
+<h2>🗺️ Le schéma : un cluster complet</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 330" role="img" aria-label="Control plane et worker nodes">
+  <rect class="cp" x="200" y="12" width="280" height="62" rx="10"/><text class="t tb tc" x="340" y="38">Control plane</text><text class="t ts" x="340" y="58">apiserver · etcd · scheduler · controllers</text>
+  <path class="zone" d="M15,110 H330 V318 H15 Z"/><text class="tb tg" x="28" y="132">Worker node 1</text>
+  <rect class="nd" x="30" y="145" width="130" height="46" rx="8"/><text class="t tb" x="95" y="166">kubelet</text><text class="t ts" x="95" y="183">l'agent</text>
+  <rect class="nd" x="185" y="145" width="130" height="46" rx="8"/><text class="t tb" x="250" y="166">kube-proxy</text><text class="t ts" x="250" y="183">règles réseau</text>
+  <rect class="b" x="30" y="203" width="285" height="34" rx="8"/><text class="t" x="172" y="225">container runtime (containerd)</text>
+  <rect class="pd" x="30" y="250" width="88" height="54" rx="8"/><text class="t ts" x="74" y="275">Pod</text><text class="t ts" x="74" y="292">front</text>
+  <rect class="pd" x="128" y="250" width="88" height="54" rx="8"/><text class="t ts" x="172" y="275">Pod</text><text class="t ts" x="172" y="292">commandes</text>
+  <rect class="pd" x="226" y="250" width="88" height="54" rx="8"/><text class="t ts" x="270" y="275">Pod</text><text class="t ts" x="270" y="292">cuisine</text>
+  <path class="zone" d="M350,110 H665 V318 H350 Z"/><text class="tb tg" x="363" y="132">Worker node 2</text>
+  <rect class="nd" x="365" y="145" width="130" height="46" rx="8"/><text class="t tb" x="430" y="166">kubelet</text><text class="t ts" x="430" y="183">l'agent</text>
+  <rect class="nd" x="520" y="145" width="130" height="46" rx="8"/><text class="t tb" x="585" y="166">kube-proxy</text><text class="t ts" x="585" y="183">règles réseau</text>
+  <rect class="b" x="365" y="203" width="285" height="34" rx="8"/><text class="t" x="507" y="225">container runtime (CRI-O)</text>
+  <rect class="pd" x="365" y="250" width="88" height="54" rx="8"/><text class="t ts" x="409" y="275">Pod</text><text class="t ts" x="409" y="292">commandes</text>
+  <rect class="pd" x="463" y="250" width="88" height="54" rx="8"/><text class="t ts" x="507" y="275">Pod</text><text class="t ts" x="507" y="292">paiement</text>
+  <path class="ln" d="M95,145 L280,78"/><path class="ln" d="M430,145 L380,78"/>
+  <path class="ln" d="M250,145 L300,78"/><path class="ln" d="M585,145 L420,78"/>
+  <text class="t ts" x="340" y="98">les agents « regardent » l'API</text>
+</svg>
+<figcaption>Chaque node a son kubelet, son kube-proxy et son runtime. Tous dialoguent avec l'API server.</figcaption>
+</figure>
+
+<h2>Le kubelet en détail</h2>
+<ul>
+<li>Il <strong>s'enregistre</strong> auprès de l'API server : le node apparaît dans le cluster.</li>
+<li>Il <strong>observe</strong> les Pods qui lui sont attribués, et demande au runtime de tirer les images et de démarrer les conteneurs.</li>
+<li>Il exécute les <strong>sondes</strong> de santé (<em>probes</em>) et redémarre les conteneurs défaillants.</li>
+<li>Il <strong>remonte</strong> l'état des Pods et du node (CPU, mémoire, disque, conditions).</li>
+<li>Il ne gère <strong>que les conteneurs créés par Kubernetes</strong>. Un conteneur lancé à la main avec Docker sur le node lui est invisible.</li>
+<li>Ce n'est pas un Pod : c'est un service du système (souvent géré par <code>systemd</code>).</li>
+</ul>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl get nodes -o wide
+NAME    STATUS   ROLES           VERSION   INTERNAL-IP   CONTAINER-RUNTIME
+cp1     Ready    control-plane   v1.34.1   10.0.0.10     containerd://2.1.4
+w1      Ready    &lt;none&gt;          v1.34.1   10.0.0.11     containerd://2.1.4
+w2      Ready    &lt;none&gt;          v1.34.1   10.0.0.12     cri-o://1.34.0
+# STATUS Ready  : le kubelet du node répond et tout va bien
+# VERSION       : la version du kubelet
+# CONTAINER-RUNTIME : le runtime CRI utilisé sur ce node
+</code></pre>
+<p>Si un node ne donne plus de nouvelles (kubelet arrêté, machine éteinte, réseau coupé), il passe en <code>NotReady</code>. Après un délai, ses Pods sont recréés ailleurs.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>kube-proxy ne fait pas passer le trafic</strong> comme un proxy classique (sauf dans un vieux mode). Il <strong>programme des règles</strong> sur le node. Certains plugins CNI (comme Cilium) peuvent même le remplacer entièrement.</li>
+<li><strong>Le kubelet ne crée pas les Pods dans l'API</strong> : il exécute ceux que le control plane lui a attribués (sauf cas particulier des Pods statiques).</li>
+<li>Un node du control plane peut aussi faire tourner des Pods applicatifs, mais en production on l'évite (on y met un <em>taint</em>, voir Scheduling).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Sur chaque node : <strong>kubelet</strong>, <strong>container runtime</strong>, <strong>kube-proxy</strong>, et un plugin <strong>CNI</strong> pour le réseau.</li>
+<li>Le kubelet : agent du node, lance les Pods via CRI, exécute les sondes, remonte les états.</li>
+<li>kube-proxy : programme les règles réseau des Services.</li>
+<li>Un node qui ne répond plus passe <code>NotReady</code>, et ses Pods sont recréés ailleurs.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>On retrouve le <strong>CRI</strong> et le runtime vus en 1.4 <span class="spiral">🔁 Containerization</span>. Tu connais maintenant toutes les pièces. La page suivante les fait <strong>travailler ensemble</strong>, en suivant une commande du début à la fin.</p></div>
+</main>
+</body>
+</html>

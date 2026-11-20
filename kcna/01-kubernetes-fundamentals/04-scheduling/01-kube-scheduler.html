@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le kube-scheduler · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/04-scheduling/01-kube-scheduler"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le kube-scheduler</h1>
+<p class="lead">Le chef qui répartit les pizzas entre les fours. Il ne cuit rien : il choisit le meilleur four pour chaque commande, en deux temps.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade déploie le service <code>cuisine</code>. Un de ses Pods reste bloqué en <code>Pending</code> depuis 10 minutes. « Il y a pourtant 4 nodes ! Pourquoi le scheduler ne le place pas ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Le <strong>kube-scheduler</strong> surveille les Pods qui n'ont <strong>pas encore de node</strong> (le champ <code>nodeName</code> est vide). Pour chacun, il procède en deux étapes :</p>
+<ol>
+<li><strong>Filtrage</strong> (<em>filtering</em>) : il élimine les nodes qui <strong>ne peuvent pas</strong> accueillir le Pod. Pas assez de CPU ou de mémoire libre, un <em>taint</em> non toléré, un <code>nodeSelector</code> non satisfait, un port déjà pris…</li>
+<li><strong>Notation</strong> (<em>scoring</em>) : il note les nodes restants pour trouver le <strong>meilleur</strong>. Charge équilibrée, image déjà présente, préférences d'affinité, répartition des répliques…</li>
+</ol>
+<p>Puis il <strong>lie</strong> (<em>binding</em>) le Pod au node gagnant en l'écrivant dans l'API. Le kubelet de ce node prend le relais.</p>
+<p>Si <strong>aucun node</strong> ne passe le filtrage, le Pod reste <code>Pending</code>, et un event explique pourquoi.</p>
+</div>
+
+<h2>🗺️ Le schéma : filtrer, puis noter</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 240" role="img" aria-label="Filtrage puis notation des nodes">
+  <rect class="pd" x="20" y="90" width="120" height="56" rx="10"/><text class="t tb" x="80" y="114">Pod cuisine</text><text class="t ts" x="80" y="132">demande 2 CPU</text>
+  <text class="t tb" x="290" y="22">① Filtrage</text>
+  <rect class="nd" x="200" y="35" width="180" height="36" rx="6"/><text class="t ts" x="290" y="58">w1 · 3 CPU libres ✓</text>
+  <rect class="rd" x="200" y="80" width="180" height="36" rx="6"/><text class="t ts" x="290" y="103">w2 · 1 CPU libre ✗</text>
+  <rect class="nd" x="200" y="125" width="180" height="36" rx="6"/><text class="t ts" x="290" y="148">w3 · 6 CPU libres ✓</text>
+  <rect class="rd" x="200" y="170" width="180" height="36" rx="6"/><text class="t ts" x="290" y="193">cp1 · taint ✗</text>
+  <text class="t tb" x="530" y="22">② Notation</text>
+  <rect class="b" x="440" y="50" width="180" height="40" rx="6"/><text class="t ts" x="530" y="75">w1 · score 62</text>
+  <rect class="nd" x="440" y="110" width="180" height="40" rx="6"/><text class="t ts tb" x="530" y="135">w3 · score 87 🏆</text>
+  <path class="ln" d="M140,118 H196"/>
+  <path class="ln" d="M380,53 L436,68"/><path class="ln" d="M380,143 L436,130"/>
+  <text class="t ts" x="530" y="185">③ binding : nodeName = w3</text>
+</svg>
+<figcaption>Le filtrage dit qui <em>peut</em>. La notation dit qui est <em>le mieux</em>.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl get pods
+NAME                       READY   STATUS    AGE
+cuisine-6c8d7f9b4-qq2lx    0/1     Pending   10m
+
+$ kubectl describe pod cuisine-6c8d7f9b4-qq2lx
+...
+Events:
+  Type     Reason            From               Message
+  Warning  FailedScheduling  default-scheduler  0/4 nodes are available:
+           1 node(s) had untolerated taint {node-role.kubernetes.io/control-plane: },
+           3 Insufficient cpu.
+# Traduction : sur 4 nodes, 1 refuse à cause d'un taint, 3 n'ont pas assez de CPU libre.
+</code></pre>
+<p>Jade comprend : le Pod demande trop de CPU. Elle peut <strong>réduire la demande</strong>, <strong>libérer de la place</strong> ou <strong>ajouter un node</strong>.</p>
+
+<h2>Ce que le scheduler prend en compte</h2>
+<ul>
+<li>Les <strong>requests</strong> de CPU et de mémoire des conteneurs, comparées à ce qui reste libre sur chaque node.</li>
+<li>Le <strong>nodeSelector</strong> et l'<strong>affinité</strong> (node affinity, pod affinity et anti-affinity).</li>
+<li>Les <strong>taints</strong> des nodes et les <strong>tolerations</strong> des Pods.</li>
+<li>Les <strong>contraintes de répartition</strong> (<code>topologySpreadConstraints</code>) entre nodes ou zones.</li>
+<li>La <strong>priorité</strong> du Pod (<code>PriorityClass</code>) : un Pod prioritaire peut <strong>évincer</strong> (préempter) des Pods moins importants pour prendre leur place.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Le scheduler regarde les <em>requests</em>, pas la consommation réelle.</strong> Un node peut être presque vide en réalité et pourtant « plein » pour le scheduler.</li>
+<li><strong>Il ne déplace pas les Pods déjà placés.</strong> Il ne décide qu'une fois, au moment du placement.</li>
+<li>Si l'on écrit soi-même le champ <code>nodeName</code> dans un Pod, le scheduler est <strong>court-circuité</strong>.</li>
+<li>On peut faire tourner plusieurs schedulers. Un Pod choisit le sien avec <code>schedulerName</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Le scheduler place les Pods sans node : <strong>filtrage</strong> → <strong>notation</strong> → <strong>binding</strong>.</li>
+<li>Il ne lance rien : il écrit le <code>nodeName</code>, puis le kubelet démarre le Pod.</li>
+<li>Aucun node possible → <code>Pending</code> + event <code>FailedScheduling</code>.</li>
+<li>Critères : requests, nodeSelector, affinités, taints et tolerations, répartition, priorité.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu avais vu le scheduler à l'étape ⑤ du <span class="spiral">🔁 voyage d'un kubectl apply</span>. Le critère n° 1 de son filtrage, ce sont les <strong>requests</strong>. Il est temps de comprendre la différence entre requests et limits.</p></div>
+</main>
+</body>
+</html>

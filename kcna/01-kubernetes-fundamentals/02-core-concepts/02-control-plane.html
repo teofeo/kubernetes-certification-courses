@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le control plane · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/02-control-plane"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le control plane</h1>
+<p class="lead">Le cerveau du cluster. Il ne fait tourner aucune pizza : il prend les commandes, les note, décide qui fait quoi et vérifie que tout est fait.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade installe son premier cluster de test. La commande <code>kubectl get pods -n kube-system</code> affiche des noms étranges : <code>etcd</code>, <code>kube-apiserver</code>, <code>kube-scheduler</code>… « C'est quoi tout ce monde ? »</p>
+</div>
+
+<div class="box analogy"><span class="box-title">🍳 L'analogie de la cuisine de CloudPizza</span>
+<ul>
+<li>Le <strong>passe</strong>, le comptoir où arrivent toutes les commandes et d'où partent toutes les instructions : c'est l'<strong>API server</strong>.</li>
+<li>Le <strong>grand cahier des commandes</strong>, la seule source de vérité : c'est <strong>etcd</strong>.</li>
+<li>Le <strong>chef qui répartit</strong> les pizzas entre les fours : c'est le <strong>scheduler</strong>.</li>
+<li>Les <strong>surveillants</strong> qui vérifient sans arrêt que ce qui est servi correspond au cahier : ce sont les <strong>controllers</strong>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 290" role="img" aria-label="Composants du control plane">
+  <path class="zone" d="M10,10 H670 V280 H10 Z"/><text class="tb tc" x="22" y="32">CONTROL PLANE</text>
+  <rect class="cp" x="250" y="110" width="180" height="70" rx="10"/><text class="t tb" x="340" y="140">kube-apiserver</text><text class="t ts" x="340" y="160">la porte d'entrée unique</text>
+  <rect class="pu" x="270" y="210" width="140" height="56" rx="10"/><text class="t tb" x="340" y="234">etcd</text><text class="t ts" x="340" y="252">la base clé-valeur</text>
+  <rect class="b" x="30" y="60" width="180" height="56" rx="10"/><text class="t tb" x="120" y="84">kube-scheduler</text><text class="t ts" x="120" y="102">choisit le node</text>
+  <rect class="b" x="30" y="170" width="180" height="56" rx="10"/><text class="t tb" x="120" y="194">controller-manager</text><text class="t ts" x="120" y="212">boucles de contrôle</text>
+  <rect class="b" x="470" y="60" width="190" height="56" rx="10"/><text class="t tb" x="565" y="84">cloud-controller-mgr</text><text class="t ts" x="565" y="102">parle au cloud (option)</text>
+  <rect class="gr" x="470" y="170" width="190" height="56" rx="10"/><text class="t tb" x="565" y="194">kubectl, nodes…</text><text class="t ts" x="565" y="212">tous les clients</text>
+  <path class="ln" d="M340,180 V206"/>
+  <path class="ln" d="M210,88 L246,128"/><path class="ln" d="M210,198 L246,162"/>
+  <path class="ln" d="M470,88 L434,128"/><path class="ln" d="M470,198 L434,162"/>
+</svg>
+<figcaption>Tout le monde parle à l'API server. Seul l'API server parle à etcd.</figcaption>
+</figure>
+
+<h2>Les composants un par un</h2>
+<h3>kube-apiserver : la porte d'entrée</h3>
+<ul>
+<li>Il expose l'<strong>API REST de Kubernetes</strong> (HTTPS). Toute action passe par lui : <code>kubectl</code>, le scheduler, les controllers, les kubelets…</li>
+<li>Il <strong>authentifie</strong> (qui es-tu ?), <strong>autorise</strong> (as-tu le droit ?) et <strong>valide</strong> chaque requête, puis l'enregistre dans etcd.</li>
+<li>C'est le <strong>seul composant qui lit et écrit dans etcd</strong>.</li>
+<li>Il est <em>stateless</em> : on peut en lancer plusieurs copies derrière un répartiteur de charge.</li>
+</ul>
+
+<h3>etcd : la mémoire</h3>
+<ul>
+<li>Une base de données <strong>clé-valeur distribuée</strong> et fiable, projet gradué de la CNCF.</li>
+<li>Elle stocke <strong>tout l'état du cluster</strong> : chaque objet, sa configuration, son statut.</li>
+<li>Elle utilise l'algorithme de consensus <strong>Raft</strong> : on la déploie en nombre impair (3 ou 5 membres) pour garder un <strong>quorum</strong> (une majorité) même si un membre tombe.</li>
+<li>Perdre etcd sans sauvegarde, c'est perdre le cluster. <strong>On sauvegarde etcd.</strong></li>
+</ul>
+
+<h3>kube-scheduler : le répartiteur</h3>
+<ul>
+<li>Il repère les Pods <strong>sans node attribué</strong> et choisit le meilleur node pour chacun (ressources disponibles, contraintes…).</li>
+<li>Il <strong>ne lance rien</strong> lui-même : il écrit sa décision dans l'API.</li>
+</ul>
+
+<h3>kube-controller-manager : les surveillants</h3>
+<ul>
+<li>Un seul programme qui regroupe de nombreux <strong>controllers</strong> : le controller des Deployments, des ReplicaSets, des nodes, des Jobs, des endpoints…</li>
+<li>Chacun fait tourner une <strong>boucle de contrôle</strong> : il compare l'état voulu à l'état réel et corrige l'écart.</li>
+</ul>
+
+<h3>cloud-controller-manager (optionnel)</h3>
+<ul>
+<li>Il fait le lien avec un fournisseur de cloud : créer un load balancer chez AWS, déclarer un node supprimé quand la VM disparaît… Absent d'un cluster installé sur des machines physiques.</li>
+</ul>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl get pods -n kube-system
+NAME                                  READY   STATUS    AGE
+etcd-cp1                              1/1     Running   3d
+kube-apiserver-cp1                    1/1     Running   3d
+kube-controller-manager-cp1           1/1     Running   3d
+kube-scheduler-cp1                    1/1     Running   3d
+coredns-5d78c9869d-8xk2p              1/1     Running   3d   # le DNS du cluster (on y reviendra)
+kube-proxy-7hjqz                      1/1     Running   3d   # un par node (page suivante)
+# Sur un cluster installé avec kubeadm, les composants du control plane
+# tournent eux-mêmes comme des Pods « statiques » sur le node cp1.
+</code></pre>
+
+<h2>La haute disponibilité</h2>
+<p>En production, on ne met pas tous ses œufs dans le même panier : on utilise <strong>3 nodes de control plane</strong> (avec etcd sur 3 membres). Si l'un tombe, les deux autres gardent la majorité et le cluster continue. Les services managés (EKS, GKE, AKS…) gèrent cela pour toi : tu ne vois même pas le control plane.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Le scheduler ne démarre pas les conteneurs.</strong> Il choisit un node. C'est le <strong>kubelet</strong> du node qui démarre le Pod.</li>
+<li><strong>Seul l'API server parle à etcd.</strong> Ni le scheduler ni les kubelets n'y accèdent directement.</li>
+<li><strong>etcd en nombre pair n'apporte rien</strong> : avec 4 membres, on tolère toujours 1 seule panne, comme avec 3.</li>
+<li>Si le control plane tombe, les applications déjà lancées <strong>continuent de tourner</strong> sur les nodes. On ne peut simplement plus rien changer, et plus rien ne se répare tout seul.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>kube-apiserver</strong> : point d'entrée unique, authentifie, autorise, valide. Seul à parler à etcd.</li>
+<li><strong>etcd</strong> : stockage clé-valeur de tout l'état du cluster (Raft, nombre impair, sauvegardes).</li>
+<li><strong>kube-scheduler</strong> : choisit le node des nouveaux Pods.</li>
+<li><strong>kube-controller-manager</strong> : les boucles de contrôle qui ramènent l'état réel vers l'état voulu.</li>
+<li><strong>cloud-controller-manager</strong> : l'intégration avec le cloud (optionnel).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le cerveau décide. Mais qui exécute ? Les <strong>worker nodes</strong>, avec un agent que tu as déjà croisé : le <strong>kubelet</strong>. <span class="spiral">🔁 On y revient</span> en CKA, où tu sauvegarderas etcd et mettras à jour le control plane toi-même.</p></div>
+</main>
+</body>
+</html>

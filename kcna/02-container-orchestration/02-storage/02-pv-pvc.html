@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PersistentVolume et PersistentVolumeClaim · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/02-storage/02-pv-pvc"></script>
+</head>
+<body>
+<main class="content">
+<h1>PersistentVolume et PersistentVolumeClaim</h1>
+<p class="lead">D'un côté, le stockage disponible. De l'autre, la demande d'une application. Kubernetes fait le lien entre les deux.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik ne veut pas savoir si le disque est un SSD de chez AWS, un partage NFS ou une baie de stockage dans la salle serveur. Il veut juste dire : « J'ai besoin de <strong>20 Go</strong>, en <strong>lecture-écriture</strong>, pour postgres. » Jade, elle, gère le stockage réel.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : séparer l'offre et la demande</span>
+<ul>
+<li>Un <strong>PersistentVolume (PV)</strong> est un <strong>morceau de stockage réel</strong> mis à disposition du cluster : sa taille, son type, ses modes d'accès. C'est un objet <strong>de niveau cluster</strong> (sans namespace), créé par l'admin ou automatiquement.</li>
+<li>Un <strong>PersistentVolumeClaim (PVC)</strong> est une <strong>demande de stockage</strong> faite par une application : « 20 Go en lecture-écriture ». C'est un objet <strong>dans un namespace</strong>.</li>
+<li>Kubernetes <strong>lie</strong> (<em>bind</em>) chaque PVC à un PV compatible. Le Pod, lui, ne référence que le <strong>PVC</strong>.</li>
+</ul>
+</div>
+<div class="box analogy"><span class="box-title">🏢 L'analogie</span>
+<p>Le PV, c'est un <strong>appartement disponible</strong> dans une agence. Le PVC, c'est la <strong>demande de location</strong> : « un 2 pièces, 40 m² minimum ». L'agence (Kubernetes) associe la demande à un appartement qui convient, et le locataire (le Pod) emménage sans connaître le propriétaire.</p></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Pod, PVC, PV et stockage réel">
+  <rect class="pd" x="15" y="70" width="130" height="60" rx="10"/><text class="t tb" x="80" y="96">Pod postgres</text><text class="t ts" x="80" y="114">claimName</text>
+  <rect class="nd" x="190" y="70" width="140" height="60" rx="10"/><text class="t tb" x="260" y="96">PVC</text><text class="t ts" x="260" y="114">20Gi · RWO</text>
+  <rect class="pu" x="375" y="70" width="140" height="60" rx="10"/><text class="t tb" x="445" y="96">PV</text><text class="t ts" x="445" y="114">20Gi · RWO</text>
+  <rect class="gr" x="555" y="70" width="110" height="60" rx="10"/><text class="t tb" x="610" y="96">💾 disque</text><text class="t ts" x="610" y="114">cloud, NFS…</text>
+  <path class="ln" d="M145,100 H186"/><path class="ln" d="M330,100 H371"/><text class="t ts" x="350" y="90">bind</text><path class="ln" d="M515,100 H551"/>
+  <text class="t ts to" x="80" y="160">le développeur</text><text class="t ts tg" x="260" y="160">namespace</text><text class="t ts tp" x="445" y="160">niveau cluster</text><text class="t ts" x="610" y="160">l'infrastructure</text>
+</svg>
+<figcaption>Le Pod ne connaît que son PVC. Le PVC est lié à un PV, qui représente le stockage réel.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: donnees-postgres
+  namespace: cloudpizza
+spec:
+  accessModes: ["ReadWriteOnce"]      # lecture-écriture, par un seul node à la fois
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: postgres
+  namespace: cloudpizza
+spec:
+  containers:
+  - name: postgres
+    image: postgres:17
+    volumeMounts:
+    - name: donnees
+      mountPath: /var/lib/postgresql/data
+  volumes:
+  - name: donnees
+    persistentVolumeClaim:
+      claimName: donnees-postgres     # le Pod ne référence que le PVC
+</code></pre>
+<pre><code class="sh">
+$ kubectl get pvc -n cloudpizza
+NAME               STATUS   VOLUME          CAPACITY   ACCESS MODES
+donnees-postgres   Bound    pvc-8f3a…       20Gi       RWO          # Bound = lié à un PV
+</code></pre>
+
+<h2>Les modes d'accès</h2>
+<div class="table-wrap"><table>
+<tr><th>Mode</th><th>Abréviation</th><th>Signification</th></tr>
+<tr><td>ReadWriteOnce</td><td><strong>RWO</strong></td><td>Lecture-écriture par <strong>un seul node</strong> (un disque de bloc classique).</td></tr>
+<tr><td>ReadOnlyMany</td><td><strong>ROX</strong></td><td>Lecture seule par plusieurs nodes.</td></tr>
+<tr><td>ReadWriteMany</td><td><strong>RWX</strong></td><td>Lecture-écriture par plusieurs nodes (système de fichiers partagé : NFS, CephFS…).</td></tr>
+<tr><td>ReadWriteOncePod</td><td><strong>RWOP</strong></td><td>Lecture-écriture par <strong>un seul Pod</strong>.</td></tr>
+</table></div>
+
+<h2>Que devient le PV quand on supprime le PVC ?</h2>
+<p>C'est la <strong>politique de récupération</strong> (<code>persistentVolumeReclaimPolicy</code>) qui décide :</p>
+<ul>
+<li><strong>Delete</strong> : le PV <strong>et</strong> le disque réel sont supprimés. C'est le défaut pour le provisionnement dynamique.</li>
+<li><strong>Retain</strong> : le PV et les données sont <strong>conservés</strong>. L'admin doit faire le ménage à la main. C'est le plus sûr pour des données précieuses.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>PV = niveau cluster, PVC = namespace.</strong></li>
+<li><strong>RWO veut dire « un seul node »</strong>, pas « un seul Pod ». Plusieurs Pods du même node peuvent l'utiliser. Pour un seul Pod : RWOP.</li>
+<li>Un PVC qui ne trouve aucun PV compatible reste <code>Pending</code>, et le Pod qui l'utilise aussi.</li>
+<li>Avec <code>Delete</code>, supprimer le PVC efface les données. Attention aux <code>kubectl delete</code> trop rapides !</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>PV</strong> = l'offre de stockage (niveau cluster). <strong>PVC</strong> = la demande (namespace). Kubernetes les <strong>lie</strong>.</li>
+<li>Le Pod référence uniquement le <strong>PVC</strong>.</li>
+<li>Modes d'accès : <strong>RWO</strong>, <strong>ROX</strong>, <strong>RWX</strong>, <strong>RWOP</strong>.</li>
+<li>Politique de récupération : <strong>Delete</strong> ou <strong>Retain</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les <code>volumeClaimTemplates</code> du StatefulSet créent justement un PVC par Pod <span class="spiral">🔁 DaemonSet et StatefulSet</span>. Mais qui crée les PV ? Jade ne va pas préparer 50 disques à la main. Page suivante : la création automatique avec les <strong>StorageClass</strong>, et le standard <strong>CSI</strong>.</p></div>
+</main>
+</body>
+</html>

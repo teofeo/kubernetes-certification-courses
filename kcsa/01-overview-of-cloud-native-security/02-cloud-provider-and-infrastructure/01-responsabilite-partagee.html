@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le modèle de responsabilité partagée · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/02-cloud-provider-and-infrastructure/01-responsabilite-partagee"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le modèle de responsabilité partagée</h1>
+<p class="lead">Dans le cloud, la sécurité est partagée entre le fournisseur et le client. La ligne de partage bouge selon le service choisi, mais une chose ne bouge jamais : <strong>tes workloads et tes données restent ta responsabilité</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Bruno, rassuré : « On est sur un Kubernetes managé, donc le fournisseur s'occupe de la sécurité, non ? » Inès : « Il s'occupe du control plane. Mais qui a donné <code>list secrets</code> à notre ServiceAccount ? Pas lui. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : « sécurité <em>du</em> cloud » et « sécurité <em>dans</em> le cloud »</span>
+<ul>
+<li>Le <strong>fournisseur</strong> sécurise le cloud lui-même : datacenters, matériel, hyperviseurs, réseau physique, et (en managé) le <strong>control plane</strong>.</li>
+<li>Le <strong>client</strong> sécurise ce qu'il met dedans : identités et droits, configuration du cluster, workloads, images, données, réseau applicatif.</li>
+</ul>
+<p>Plus le service est « géré », plus la part du fournisseur augmente. Mais elle n'atteint <strong>jamais</strong> tes applications ni tes données.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 270" role="img" aria-label="Répartition des responsabilités selon le type de service">
+  <text class="t tb" x="150" y="22">Kubernetes auto-hébergé</text><text class="t tb" x="340" y="22">Kubernetes managé</text><text class="t tb" x="530" y="22">Serverless / conteneurs managés</text>
+  <rect class="pd" x="70" y="34" width="160" height="34" rx="6"/><text class="t ts" x="150" y="56">données, code, images</text>
+  <rect class="pd" x="70" y="72" width="160" height="34" rx="6"/><text class="t ts" x="150" y="94">workloads, RBAC, réseau</text>
+  <rect class="pd" x="70" y="110" width="160" height="34" rx="6"/><text class="t ts" x="150" y="132">nodes (OS, kubelet)</text>
+  <rect class="pd" x="70" y="148" width="160" height="34" rx="6"/><text class="t ts" x="150" y="170">control plane, etcd</text>
+  <rect class="cp" x="70" y="186" width="160" height="34" rx="6"/><text class="t ts" x="150" y="208">matériel, datacenter</text>
+  <rect class="pd" x="260" y="34" width="160" height="34" rx="6"/><text class="t ts" x="340" y="56">données, code, images</text>
+  <rect class="pd" x="260" y="72" width="160" height="34" rx="6"/><text class="t ts" x="340" y="94">workloads, RBAC, réseau</text>
+  <rect class="nd" x="260" y="110" width="160" height="34" rx="6"/><text class="t ts" x="340" y="132">nodes (partagé)</text>
+  <rect class="cp" x="260" y="148" width="160" height="34" rx="6"/><text class="t ts" x="340" y="170">control plane, etcd</text>
+  <rect class="cp" x="260" y="186" width="160" height="34" rx="6"/><text class="t ts" x="340" y="208">matériel, datacenter</text>
+  <rect class="pd" x="450" y="34" width="160" height="34" rx="6"/><text class="t ts" x="530" y="56">données, code, images</text>
+  <rect class="nd" x="450" y="72" width="160" height="34" rx="6"/><text class="t ts" x="530" y="94">droits (partagé)</text>
+  <rect class="cp" x="450" y="110" width="160" height="34" rx="6"/><text class="t ts" x="530" y="132">nodes</text>
+  <rect class="cp" x="450" y="148" width="160" height="34" rx="6"/><text class="t ts" x="530" y="170">orchestration</text>
+  <rect class="cp" x="450" y="186" width="160" height="34" rx="6"/><text class="t ts" x="530" y="208">matériel, datacenter</text>
+  <rect class="pd" x="120" y="236" width="18" height="18" rx="3"/><text class="ts" x="144" y="250">client</text>
+  <rect class="nd" x="250" y="236" width="18" height="18" rx="3"/><text class="ts" x="274" y="250">partagé</text>
+  <rect class="cp" x="380" y="236" width="18" height="18" rx="3"/><text class="ts" x="404" y="250">fournisseur</text>
+</svg>
+<figcaption>La ligne descend quand on gère plus soi-même, mais le haut (données, code) reste toujours au client.</figcaption>
+</figure>
+
+<h2>Sur un Kubernetes managé (EKS, GKE, AKS…)</h2>
+<div class="table-wrap"><table>
+<tr><th>Le fournisseur s'occupe de…</th><th>Tu restes responsable de…</th></tr>
+<tr><td>Disponibilité et correctifs de l'API server, d'etcd, du scheduler, du controller manager</td><td>Qui peut joindre l'API (endpoint public ou privé, IP autorisées)</td></tr>
+<tr><td>Chiffrement et sauvegarde d'etcd (selon l'offre)</td><td>RBAC, ServiceAccounts, intégration de l'identité (OIDC, IAM)</td></tr>
+<tr><td>Images de base des nodes (souvent), mises à jour proposées</td><td>Appliquer les mises à jour des nodes et des versions de Kubernetes</td></tr>
+<tr><td>Sécurité physique, hyperviseurs</td><td>Workloads, images, Pod Security, NetworkPolicies, Secrets, données</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>« Managé » ne veut pas dire « sécurisé par défaut » : les réglages par défaut (endpoint public, RBAC permissif) sont souvent à durcir.</li>
+<li>Les <strong>données</strong> et les <strong>identités</strong> sont <strong>toujours</strong> côté client, quel que soit le modèle.</li>
+<li>Sur un cluster auto-hébergé (on-premises), <strong>tout</strong> est à ta charge, y compris la sécurité physique.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Fournisseur = sécurité <strong>du</strong> cloud ; client = sécurité <strong>dans</strong> le cloud.</li>
+<li>En managé : le fournisseur gère le control plane ; tu gères RBAC, workloads, réseau applicatif, données.</li>
+<li>La part du fournisseur augmente avec le niveau de service, sans jamais couvrir tes données.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est la couche <strong>Cloud</strong> des <span class="spiral">🔁 4C</span>. La page suivante détaille ce qu'il faut durcir sous le cluster quand c'est toi qui gères l'infrastructure.</p></div>
+</main>
+</body>
+</html>

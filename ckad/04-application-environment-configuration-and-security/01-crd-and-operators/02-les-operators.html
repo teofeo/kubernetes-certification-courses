@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les Operators · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/01-crd-and-operators/02-les-operators"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les Operators</h1>
+<p class="lead">Un Operator = des CRD + un contrôleur qui applique le savoir-faire d'un expert. On déclare « je veux une base PostgreSQL à 3 instances » ; l'Operator s'occupe du reste, en continu.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pour sa base dédiée, <code>fidelite</code> a besoin de réplication, de sauvegardes et de bascule automatique. Nora : « Il faut écrire tout ça en StatefulSet ? » Jade : « Non, on installe un Operator PostgreSQL. Tu écris une ressource <code>Cluster</code> de 15 lignes, il gère le reste. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : la boucle de réconciliation, appliquée à un logiciel</span>
+<ul>
+<li>Un Operator tourne dans le cluster (en général un Deployment) et <strong>surveille</strong> ses ressources personnalisées.</li>
+<li>Comme les contrôleurs natifs, il <strong>compare</strong> l'état voulu (la CR) à l'état réel, puis <strong>agit</strong> : crée des Pods, des Services, des Secrets, lance des sauvegardes, fait des bascules.</li>
+<li>Il écrit souvent son avancement dans le champ <code>status</code> de la CR.</li>
+<li>Exemples : CloudNativePG (PostgreSQL), cert-manager (certificats), Prometheus Operator, Strimzi (Kafka). Catalogue : OperatorHub.io. Outils pour en écrire : Operator SDK, Kubebuilder.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Boucle d'un Operator">
+  <rect class="pd" x="20" y="20" width="200" height="50" rx="8"/><text class="t tb" x="120" y="41">Cluster « fidelite-db »</text><text class="t ts" x="120" y="58">instances: 3 (état voulu)</text>
+  <rect class="nd" x="250" y="60" width="180" height="56" rx="8"/><text class="t tb" x="340" y="83">Operator</text><text class="t ts" x="340" y="101">observe → compare → agit</text>
+  <rect class="cp" x="460" y="10" width="200" height="140" rx="8"/><text class="t tb" x="560" y="32">ressources créées</text>
+  <text class="t ts" x="560" y="56">Pods fidelite-db-1, -2, -3</text><text class="t ts" x="560" y="76">PVC, Services rw / ro</text><text class="t ts" x="560" y="96">Secret fidelite-db-app</text><text class="t ts" x="560" y="116">sauvegardes, bascule</text>
+  <path class="ln" d="M220,45 C240,45 250,70 262,70"/><path class="ln" d="M430,88 H457"/><path class="lnd" d="M460,130 C380,160 240,160 140,73"/>
+  <text class="t ts" x="300" y="160">status mis à jour</text>
+</svg>
+<figcaption>Un Operator automatise ce qu'un administrateur humain ferait à la main, et le refait si l'état réel dérive.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: fidelite-db
+  namespace: fidelite
+spec:
+  instances: 3
+  storage:
+    size: 10Gi
+    storageClass: rapide
+</code></pre>
+<pre><code class="sh">
+$ k get clusters.postgresql.cnpg.io -n fidelite
+NAME          AGE   INSTANCES   READY   STATUS                     PRIMARY
+fidelite-db   5m    3           3       Cluster in healthy state   fidelite-db-1
+$ k get pods,svc,secret -n fidelite -l cnpg.io/cluster=fidelite-db
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k get crd | grep cnpg                     # quelles CRD l'Operator a installées
+$ k get deploy -A | grep -i cnpg            # où tourne l'Operator lui-même
+$ k get cluster fidelite-db -n fidelite -o jsonpath='{.status.phase}'
+$ k logs -n cnpg-system deploy/cnpg-controller-manager --tail=20   # quand il ne fait pas ce qu'on attend
+</code></pre>
+<p>Si un nom court est ambigu (plusieurs CRD avec le kind <code>Cluster</code>), on utilise le nom complet <code>clusters.postgresql.cnpg.io</code>.</p></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>L'Operator cert-manager est installé. Écris dans <code>/opt/course/10/kinds.txt</code> les <em>kinds</em> qu'il apporte dans le groupe <code>cert-manager.io</code>, puis passe le champ <code>spec.duration</code> du Certificate <code>fidelite-tls</code> à <code>720h</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k api-resources --api-group=cert-manager.io -o name
+$ k api-resources --api-group=cert-manager.io --no-headers | awk '{print $NF}' &gt; /opt/course/10/kinds.txt
+$ k patch certificate fidelite-tls -n fidelite --type=merge -p '{"spec":{"duration":"720h"}}'
+$ k get certificate fidelite-tls -n fidelite -o jsonpath='{.spec.duration}'
+</code></pre>
+<p>La dernière colonne de <code>api-resources</code> est le KIND (Certificate, CertificateRequest, Issuer, ClusterIssuer).</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Modifier à la main une ressource créée par un Operator (le StatefulSet, le Service…) : il la remet comme avant. On modifie la CR.</li>
+<li>Croire qu'une CRD suffit : sans Operator qui tourne, les CR ne font rien.</li>
+<li>Confondre l'Operator (le programme) et l'opérateur humain.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Operator = CRD + contrôleur avec un savoir-faire métier.</li>
+<li>On déclare l'état voulu dans une CR, l'Operator réconcilie en continu.</li>
+<li>Lire son <code>status</code> et ses logs quand ça ne marche pas.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>La boucle « observer → comparer → agir » est celle de tous les contrôleurs, vue en <span class="spiral">🔁 KCNA (modèle déclaratif)</span>. Sous-domaine suivant : qui a le droit de créer tout ça ? Le parcours d'une requête dans l'API.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les réglages dangereux d'un Pod · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/07-pod/01-les-reglages-dangereux"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les réglages dangereux d'un Pod</h1>
+<p class="lead">Le Pod est la cible la plus fréquente d'une attaque, et le point de départ des escalades. Savoir <strong>lire un manifeste</strong> et y repérer les réglages dangereux est une compétence centrale de la KCSA.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès montre à Malik le Pod créé par l'attaquant et demande : « Combien de problèmes vois-tu ? » Malik en trouve trois. Il y en avait sept.</p>
+</div>
+
+<h2>🔍 L'exemple concret : le Pod de l'attaquant</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kube-metrics-agent             # nom qui se fond dans le décor
+  namespace: cloudpizza
+spec:
+  hostPID: true                        # ① voit et peut agir sur tous les processus du node
+  hostNetwork: true                    # ② utilise le réseau du node (échappe aux NetworkPolicies)
+  serviceAccountName: livraison        # ③ récupère les droits d'un autre ServiceAccount
+  containers:
+  - name: agent
+    image: docker.io/kubemetrics/agent:latest   # ④ registre public inconnu, tag mobile
+    securityContext:
+      privileged: true                 # ⑤ toutes les capabilities, accès aux périphériques
+    # ⑥ aucune limite de ressources
+    volumeMounts:
+    - name: host
+      mountPath: /host
+  volumes:
+  - name: host
+    hostPath:
+      path: /                          # ⑦ tout le système de fichiers du node
+</code></pre>
+<p>Avec ① ⑤ ⑦, une seule commande suffit pour être root sur le node : <code>chroot /host</code> ou <code>nsenter -t 1 -m -u -i -n -p sh</code>.</p>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les familles de réglages dangereux</span>
+<ul>
+<li><strong>Partage avec le node</strong> : <code>hostPID</code>, <code>hostIPC</code>, <code>hostNetwork</code>, <code>hostPort</code>, volumes <code>hostPath</code>.</li>
+<li><strong>Privilèges</strong> : <code>privileged</code>, capabilities ajoutées (<code>SYS_ADMIN</code>, <code>NET_ADMIN</code>…), <code>allowPrivilegeEscalation</code>, root, seccomp/AppArmor <code>Unconfined</code>.</li>
+<li><strong>Identité</strong> : jeton monté sans besoin, ServiceAccount puissant.</li>
+<li><strong>Provenance</strong> : image non fiable, tag mobile.</li>
+<li><strong>Ressources</strong> : pas de limits (déni de service).</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Réglages qui font tomber les barrières entre le Pod et le node">
+  <rect class="nd" x="10" y="140" width="660" height="46" rx="10"/><text class="t tb" x="340" y="168">node : processus, réseau, fichiers, périphériques, noyau</text>
+  <rect class="pd" x="230" y="10" width="220" height="50" rx="10"/><text class="t tb" x="340" y="40">Pod</text>
+  <path class="lnr" d="M260,60 L80,136"/><text class="t ts tr" x="120" y="92">hostPID / hostIPC</text>
+  <path class="lnr" d="M300,60 L240,136"/><text class="t ts tr" x="232" y="100">hostNetwork</text>
+  <path class="lnr" d="M380,60 L440,136"/><text class="t ts tr" x="452" y="100">hostPath: /</text>
+  <path class="lnr" d="M420,60 L600,136"/><text class="t ts tr" x="580" y="92">privileged</text>
+</svg>
+<figcaption>Chaque réglage retire une barrière ; ensemble, ils donnent le node.</figcaption>
+</figure>
+
+<h2>Le tableau de lecture rapide</h2>
+<div class="table-wrap"><table>
+<tr><th>Réglage</th><th>Risque</th><th>Bloqué par</th></tr>
+<tr><td><code>privileged: true</code></td><td>Évasion vers le node</td><td>PSS baseline</td></tr>
+<tr><td><code>hostPath</code></td><td>Lecture/écriture des fichiers du node (kubelet.conf, clés, static Pods)</td><td>PSS baseline</td></tr>
+<tr><td><code>hostPID</code> / <code>hostIPC</code></td><td>Voir et manipuler les processus du node</td><td>PSS baseline</td></tr>
+<tr><td><code>hostNetwork</code></td><td>Écoute du trafic du node, contournement des NetworkPolicies</td><td>PSS baseline</td></tr>
+<tr><td>Capabilities ajoutées</td><td>Pouvoirs de root ciblés</td><td>PSS baseline (sauf liste par défaut) / restricted</td></tr>
+<tr><td>root, escalade permise</td><td>Exploitation plus facile en cas de faille</td><td>PSS restricted</td></tr>
+<tr><td>Image non fiable</td><td>Code malveillant</td><td>Admission (registres autorisés, signatures)</td></tr>
+<tr><td>Pas de limits</td><td>Déni de service</td><td>LimitRange, ResourceQuota</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>hostNetwork: true</code> fait <strong>échapper</strong> le Pod à la plupart des NetworkPolicies.</li>
+<li>Même un <code>hostPath</code> en lecture seule peut être grave (lecture de clés, de kubeconfigs).</li>
+<li>Un nom anodin (<code>kube-metrics-agent</code>) ne prouve rien : on juge le manifeste, pas le nom.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Réglages critiques : privileged, hostPath, hostPID, hostIPC, hostNetwork, capabilities ajoutées.</li>
+<li>Ils sont tous bloqués par le profil <strong>baseline</strong> ; restricted ajoute non root, drop ALL, seccomp.</li>
+<li>Combinés, ils donnent le node en une commande.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est l'envers du <span class="spiral">🔁 securityContext</span> (1.6) et des <span class="spiral">🔁 Pod Security Standards</span> (3.1). Ces réglages sont la base de l'<strong>escalade de privilèges</strong> (4.7).</p></div>
+</main>
+</body>
+</html>

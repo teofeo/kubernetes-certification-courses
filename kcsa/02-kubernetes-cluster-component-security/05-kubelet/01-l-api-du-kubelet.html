@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'API du kubelet · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/05-kubelet/01-l-api-du-kubelet"></script>
+</head>
+<body>
+<main class="content">
+<h1>L'API du kubelet</h1>
+<p class="lead">Chaque kubelet expose une API HTTPS sur le port <strong>10250</strong>. Elle permet de lister les Pods du node, lire leurs logs… et <strong>exécuter des commandes</strong> dans leurs conteneurs. Mal protégée, c'est un accès direct à tous les Pods du node.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Dans un audit de pentest d'une autre entreprise, Inès a vu ceci : <code>curl -k https://node:10250/run/default/web/app -d "cmd=id"</code> renvoyait <code>uid=0(root)</code>. Le kubelet acceptait les requêtes anonymes et ne demandait aucune autorisation.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : authentifier et autoriser chaque appel au kubelet</span>
+<ul>
+<li><strong>Authentification</strong> : désactiver l'anonyme (<code>authentication.anonymous.enabled: false</code>), accepter les certificats clients (CA du cluster) et les jetons (<code>webhook</code>).</li>
+<li><strong>Autorisation</strong> : <code>authorization.mode: Webhook</code>. Le kubelet demande à l'API server (SubjectAccessReview) si l'appelant a le droit, selon RBAC (ressource <code>nodes/proxy</code>, <code>nodes/log</code>…).</li>
+<li><strong>Port read-only 10255</strong> : HTTP sans authentification, ancien. À désactiver (<code>readOnlyPort: 0</code>).</li>
+<li><strong>Certificats</strong> : rotation automatique du certificat client et serveur du kubelet.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Le kubelet authentifie puis demande l'autorisation à l'API server">
+  <rect class="gr" x="10" y="80" width="130" height="56" rx="10"/><text class="t tb" x="75" y="104">appelant</text><text class="t ts" x="75" y="122">API server, outil…</text>
+  <rect class="nd" x="200" y="60" width="200" height="96" rx="12"/><text class="t tb" x="300" y="84">kubelet :10250</text><text class="t ts" x="300" y="106">① authN : cert / jeton</text><text class="t ts" x="300" y="124">anonyme refusé</text><text class="t ts" x="300" y="142">② authZ : Webhook</text>
+  <rect class="cp" x="470" y="20" width="200" height="56" rx="10"/><text class="t tb" x="570" y="44">API server</text><text class="t ts" x="570" y="62">SubjectAccessReview → RBAC</text>
+  <rect class="pd" x="470" y="130" width="200" height="56" rx="10"/><text class="t tb" x="570" y="154">Pods du node</text><text class="t ts" x="570" y="172">exec, logs, stats</text>
+  <path class="ln" d="M140,108 H196"/><path class="lnd" d="M400,85 C430,85 440,50 466,48"/><path class="ln" d="M400,130 C430,130 440,158 466,158"/>
+  <rect class="rd" x="10" y="160" width="130" height="40" rx="8"/><text class="t ts" x="75" y="184">:10255 read-only ⛔</text>
+</svg>
+<figcaption>Le kubelet délègue la décision d'autorisation à l'API server, donc à RBAC.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : KubeletConfiguration</h2>
+<pre><code class="yaml">
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+authentication:
+  anonymous:
+    enabled: false                       # aucune requête anonyme
+  webhook:
+    enabled: true                        # jetons vérifiés via l'API server (TokenReview)
+  x509:
+    clientCAFile: /etc/kubernetes/pki/ca.crt   # certificats clients signés par la CA du cluster
+authorization:
+  mode: Webhook                          # pas AlwaysAllow : RBAC décide (SubjectAccessReview)
+readOnlyPort: 0                          # ferme le port 10255
+rotateCertificates: true                 # renouvelle le certificat client du kubelet
+serverTLSBootstrap: true                 # certificat serveur signé par la CA (via CSR)
+protectKernelDefaults: true              # refuse de démarrer si les sysctls du noyau ne sont pas ceux attendus
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Port <strong>10250</strong> = API authentifiée du kubelet ; port <strong>10255</strong> = ancien port <strong>read-only</strong> sans authentification (à fermer).</li>
+<li><code>authorization.mode: AlwaysAllow</code> sur le kubelet = n'importe quel appelant authentifié peut faire <code>exec</code> dans tous les Pods du node.</li>
+<li>Le droit RBAC <code>nodes/proxy</code> donne accès à l'API des kubelets : c'est un droit d'administration déguisé.</li>
+<li>Le kubelet tourne en <strong>root</strong> sur le node : son compromis = node compromis.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Anonyme désactivé, authentification par certificat et webhook.</li>
+<li><code>authorization.mode: Webhook</code> (RBAC décide).</li>
+<li><code>readOnlyPort: 0</code> ; rotation des certificats.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Le kubelet</span> a été vu en KCNA comme l'agent du node. La page suivante limite ce que le kubelet lui-même peut faire auprès de l'API server.</p></div>
+</main>
+</body>
+</html>

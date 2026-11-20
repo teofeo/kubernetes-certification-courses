@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les autorités de certification du cluster · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/04-pki/01-les-autorites-du-cluster"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les autorités de certification du cluster</h1>
+<p class="lead">Dans Kubernetes, presque toutes les communications sont en TLS et beaucoup d'identités sont des <strong>certificats</strong>. Derrière, une <strong>PKI</strong> (infrastructure à clés publiques) : quelques autorités de certification (CA) qui signent tout le reste.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade ouvre <code>/etc/kubernetes/pki/</code> sur le control plane : une vingtaine de fichiers <code>.crt</code> et <code>.key</code>. « Lesquels sont vraiment critiques ? » Inès : « Les <code>ca.key</code>. Qui les possède peut fabriquer n'importe quelle identité. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois CA (avec kubeadm) et une paire de clés à part</span>
+<ul>
+<li><strong>CA du cluster</strong> (<code>ca.crt</code>/<code>ca.key</code>) : signe le certificat serveur de l'API server, les certificats clients des kubelets, des composants et des administrateurs.</li>
+<li><strong>CA d'etcd</strong> (<code>etcd/ca.crt</code>) : signe les certificats des membres etcd et des clients d'etcd (l'API server).</li>
+<li><strong>CA front-proxy</strong> (<code>front-proxy-ca.crt</code>) : pour l'<strong>agrégation d'API</strong> (l'API server s'authentifie auprès des API étendues, comme metrics-server).</li>
+<li><strong>Paire de clés des ServiceAccounts</strong> (<code>sa.key</code>/<code>sa.pub</code>) : ce n'est <strong>pas</strong> une CA ; elle signe et vérifie les jetons JWT des ServiceAccounts.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Les autorités de certification d'un cluster kubeadm et ce qu'elles signent">
+  <rect class="rd" x="10" y="10" width="200" height="50" rx="10"/><text class="t tb" x="110" y="32">CA du cluster 🔑</text><text class="t ts tm" x="110" y="50">pki/ca.crt · ca.key</text>
+  <rect class="b" x="10" y="80" width="200" height="34" rx="6"/><text class="t ts" x="110" y="102">apiserver (serveur)</text>
+  <rect class="b" x="10" y="120" width="200" height="34" rx="6"/><text class="t ts" x="110" y="142">kubelets (client + serveur)</text>
+  <rect class="b" x="10" y="160" width="200" height="34" rx="6"/><text class="t ts" x="110" y="182">admins, scheduler, controller-mgr</text>
+  <rect class="b" x="10" y="200" width="200" height="34" rx="6"/><text class="t ts" x="110" y="222">apiserver-kubelet-client</text>
+  <path class="ln2" d="M110,60 V80"/>
+  <rect class="rd" x="240" y="10" width="200" height="50" rx="10"/><text class="t tb" x="340" y="32">CA etcd 🔑</text><text class="t ts tm" x="340" y="50">pki/etcd/ca.crt</text>
+  <rect class="b" x="240" y="80" width="200" height="34" rx="6"/><text class="t ts" x="340" y="102">etcd server, peer</text>
+  <rect class="b" x="240" y="120" width="200" height="34" rx="6"/><text class="t ts" x="340" y="142">apiserver-etcd-client</text>
+  <path class="ln2" d="M340,60 V80"/>
+  <rect class="rd" x="470" y="10" width="200" height="50" rx="10"/><text class="t tb" x="570" y="32">CA front-proxy 🔑</text><text class="t ts tm" x="570" y="50">front-proxy-ca.crt</text>
+  <rect class="b" x="470" y="80" width="200" height="34" rx="6"/><text class="t ts" x="570" y="102">front-proxy-client</text>
+  <path class="ln2" d="M570,60 V80"/>
+  <rect class="pu" x="470" y="160" width="200" height="56" rx="10"/><text class="t tb" x="570" y="182">sa.key / sa.pub</text><text class="t ts" x="570" y="200">jetons de ServiceAccount (pas une CA)</text>
+</svg>
+<figcaption>Trois autorités séparées limitent ce qu'un certificat volé permet d'atteindre.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ ls /etc/kubernetes/pki
+apiserver.crt  apiserver-etcd-client.crt  apiserver-kubelet-client.crt  ca.crt  ca.key
+front-proxy-ca.crt  front-proxy-ca.key  front-proxy-client.crt  sa.key  sa.pub  etcd/
+
+$ openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -subject -ext subjectAltName
+subject=CN = kube-apiserver
+X509v3 Subject Alternative Name:
+    DNS:kubernetes, DNS:kubernetes.default, DNS:kubernetes.default.svc, … IP Address:10.96.0.1
+# les noms et IP par lesquels l'API server peut être joint, que le client vérifie
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le vol d'une <strong>clé de CA</strong> est le pire scénario : il faut renouveler la CA et <strong>tous</strong> les certificats qu'elle a signés.</li>
+<li><code>sa.key</code> n'est pas une CA, mais son vol permet de <strong>forger des jetons</strong> de n'importe quel ServiceAccount.</li>
+<li>Les clés privées : permissions <strong>600</strong>, propriétaire root ; idéalement, la CA racine conservée hors ligne.</li>
+<li>Un certificat client du groupe <code>system:masters</code> = super-utilisateur non révocable.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>CA du cluster, CA etcd, CA front-proxy ; plus la paire de clés des ServiceAccounts.</li>
+<li>Les clés de CA permettent de créer des identités : à protéger absolument.</li>
+<li>Le SAN du certificat de l'API server liste les noms et IP vérifiés par les clients.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les certificats servent à l'<span class="spiral">🔁 authentification</span> (3.3), au <span class="spiral">🔁 mTLS d'etcd</span> (2.8) et du <span class="spiral">🔁 kubelet</span> (2.4). La page suivante parle de leur durée de vie.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Durcir l'API server · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/01-api-server/01-durcir-l-api-server"></script>
+</head>
+<body>
+<main class="content">
+<h1>Durcir l'API server</h1>
+<p class="lead">L'API server est la porte d'entrée unique du cluster. Tout ce qui le concerne est critique : qui peut le joindre, comment il authentifie, comment il autorise, ce qu'il admet et ce qu'il trace.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade lit le manifeste statique <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code> avec la liste de kube-bench à côté. « Chaque ligne de ce fichier est une décision de sécurité », dit Inès.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : cinq domaines de réglages</span>
+<ol>
+<li><strong>Exposition</strong> : seulement en TLS (port 6443), endpoint privé ou filtré.</li>
+<li><strong>Authentification</strong> : pas d'accès anonyme inutile, pas de jetons statiques, OIDC pour les humains.</li>
+<li><strong>Autorisation</strong> : <code>Node,RBAC</code>, jamais <code>AlwaysAllow</code>.</li>
+<li><strong>Admission</strong> : <code>NodeRestriction</code>, <code>PodSecurity</code>, et les webhooks de politiques.</li>
+<li><strong>Traçabilité et données</strong> : audit activé, Secrets chiffrés, connexion à etcd en TLS.</li>
+</ol>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Les protections autour de l'API server">
+  <rect class="gr" x="10" y="80" width="110" height="50" rx="10"/><text class="t tb" x="65" y="110">client</text>
+  <rect class="cp" x="170" y="40" width="330" height="130" rx="14"/><text class="t tb" x="335" y="62">kube-apiserver :6443 (TLS)</text>
+  <rect class="b" x="185" y="76" width="95" height="40" rx="6"/><text class="t ts" x="232" y="100">authN</text>
+  <rect class="b" x="290" y="76" width="95" height="40" rx="6"/><text class="t ts" x="337" y="100">Node,RBAC</text>
+  <rect class="b" x="395" y="76" width="95" height="40" rx="6"/><text class="t ts" x="442" y="100">admission</text>
+  <rect class="b" x="185" y="124" width="140" height="34" rx="6"/><text class="t ts" x="255" y="146">audit → SIEM</text>
+  <rect class="b" x="340" y="124" width="150" height="34" rx="6"/><text class="t ts" x="415" y="146">chiffrement Secrets</text>
+  <rect class="pu" x="560" y="80" width="110" height="50" rx="10"/><text class="t tb" x="615" y="102">etcd</text><text class="t ts" x="615" y="120">mTLS</text>
+  <path class="ln" d="M120,105 H166"/><path class="ln" d="M500,105 H556"/>
+</svg>
+<figcaption>Chaque requête traverse toutes ces protections ; chaque connexion sortante est chiffrée.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : les options qui comptent</h2>
+<pre><code class="yaml">
+spec:
+  containers:
+  - command:
+    - kube-apiserver
+    - --secure-port=6443                       # TLS uniquement (le port non sécurisé n'existe plus)
+    - --tls-cert-file=/etc/kubernetes/pki/apiserver.crt
+    - --tls-private-key-file=/etc/kubernetes/pki/apiserver.key
+    - --anonymous-auth=false                   # ou true avec AUCUN droit pour system:anonymous
+    - --authorization-mode=Node,RBAC           # jamais AlwaysAllow
+    - --enable-admission-plugins=NodeRestriction   # (PodSecurity est actif par défaut)
+    - --audit-policy-file=/etc/kubernetes/audit-policy.yaml
+    - --audit-log-path=/var/log/kubernetes/audit.log
+    - --encryption-provider-config=/etc/kubernetes/encryption.yaml
+    - --etcd-cafile=/etc/kubernetes/pki/etcd/ca.crt          # vérifie le certificat d'etcd
+    - --etcd-certfile=/etc/kubernetes/pki/apiserver-etcd-client.crt   # s'authentifie auprès d'etcd
+    - --etcd-keyfile=/etc/kubernetes/pki/apiserver-etcd-client.key
+    - --kubelet-certificate-authority=/etc/kubernetes/pki/ca.crt      # vérifie les kubelets
+    - --profiling=false                        # pas d'endpoint de profilage inutile
+    # absent volontairement : --token-auth-file (jetons statiques)
+</code></pre>
+
+<h2>Protéger la disponibilité</h2>
+<p>L'API server peut aussi être attaqué par <strong>surcharge</strong>. <strong>API Priority and Fairness</strong> (APF, activé par défaut) classe les requêtes par priorité et partage la capacité : un client bavard ne peut pas affamer les composants système. Plusieurs instances derrière un load balancer assurent la haute disponibilité.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le port non sécurisé (<code>--insecure-port</code>, HTTP sans authentification) a été <strong>supprimé</strong> : tout passe par le port sécurisé (6443 par défaut).</li>
+<li><code>--token-auth-file</code> (jetons statiques) est <strong>déconseillé</strong> : jetons permanents en clair dans un fichier.</li>
+<li><code>NodeRestriction</code> est un <strong>contrôleur d'admission</strong> ; <code>Node</code> est un <strong>mode d'autorisation</strong>. On a besoin des deux.</li>
+<li><code>AlwaysAdmit</code> (contrôleur d'admission) est aussi à proscrire.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>TLS seulement ; exposition minimale ; pas d'anonyme ni de jetons statiques.</li>
+<li><code>--authorization-mode=Node,RBAC</code> ; admission <code>NodeRestriction</code>, <code>PodSecurity</code>.</li>
+<li>Audit activé, Secrets chiffrés, connexions etcd et kubelet vérifiées par certificats.</li>
+<li>APF protège contre la surcharge.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>On retrouve toutes les briques du domaine 3 : <span class="spiral">🔁 authentification</span>, <span class="spiral">🔁 autorisation</span>, <span class="spiral">🔁 audit</span>, <span class="spiral">🔁 chiffrement</span>. Les certificats sont expliqués avec la <strong>PKI</strong> (5.5).</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le runtime et son socket · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/06-container-runtime/01-runtime-et-socket"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le runtime et son socket</h1>
+<p class="lead">Le container runtime (containerd, CRI-O) crée tous les conteneurs du node. On le pilote par un <strong>socket Unix</strong>. Quiconque peut écrire dans ce socket peut lancer un conteneur privilégié : c'est root sur le node.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un ancien agent de monitoring de CloudPizza montait <code>/var/run/docker.sock</code> « pour lister les conteneurs ». Inès : « Avec ce socket, cet agent, ou quiconque le compromet, peut démarrer un conteneur qui monte <code>/</code> du node. Plus besoin de passer par l'API Kubernetes, ni par RBAC, ni par l'admission. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : le socket du runtime est une porte dérobée</span>
+<ul>
+<li>Le kubelet parle au runtime via la <strong>CRI</strong>, sur un socket : <code>/run/containerd/containerd.sock</code> ou <code>/var/run/crio/crio.sock</code>.</li>
+<li>Ce socket <strong>contourne</strong> toutes les protections de Kubernetes (authentification, RBAC, admission, audit).</li>
+<li>Règle : <strong>ne jamais monter le socket du runtime dans un Pod</strong> (sauf rares agents de confiance, isolés).</li>
+<li>Autres durcissements : runtime à jour (les failles de runc comme CVE-2019-5736 permettaient l'évasion), profils seccomp/AppArmor par défaut, <strong>mode rootless</strong> ou user namespaces quand c'est possible, sandbox via RuntimeClass.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Le socket du runtime contourne l'API server">
+  <rect class="cp" x="10" y="20" width="160" height="56" rx="10"/><text class="t tb" x="90" y="44">API server</text><text class="t ts" x="90" y="62">authN · RBAC · admission</text>
+  <rect class="nd" x="250" y="20" width="160" height="56" rx="10"/><text class="t tb" x="330" y="52">kubelet</text>
+  <rect class="pu" x="480" y="80" width="190" height="60" rx="10"/><text class="t tb" x="575" y="104">containerd</text><text class="t ts tm" x="575" y="122">containerd.sock</text>
+  <path class="ln" d="M170,48 H246"/><path class="ln" d="M410,48 C450,48 470,80 476,96"/><text class="t ts" x="460" y="40">CRI</text>
+  <rect class="rd" x="250" y="150" width="160" height="56" rx="10"/><text class="t tb" x="330" y="174">Pod avec socket</text><text class="t ts" x="330" y="192">monté ⚠️</text>
+  <path class="lnr" d="M410,178 C450,178 470,140 476,126"/><text class="t ts tr" x="500" y="180">→ conteneur privilégié,</text><text class="t ts tr" x="500" y="196">sans aucun contrôle</text>
+</svg>
+<figcaption>Passer par le socket, c'est éviter toutes les portes de l'API server.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : ce qu'il ne faut pas voir</h2>
+<pre><code class="yaml">
+  volumes:
+  - name: runtime
+    hostPath:
+      path: /run/containerd/containerd.sock    # ⚠️ porte dérobée vers le node
+      type: Socket
+</code></pre>
+<p>Ce volume est de type <code>hostPath</code> : il est donc déjà <strong>bloqué par le profil baseline</strong> des Pod Security Standards. Les agents qui en ont vraiment besoin tournent dans un namespace dédié, en profil privileged, sous surveillance.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Monter <code>docker.sock</code> ou <code>containerd.sock</code> = <strong>root sur le node</strong>.</li>
+<li>Les actions faites via le socket <strong>n'apparaissent pas</strong> dans l'audit de l'API server.</li>
+<li>Le runtime lui-même doit être <strong>mis à jour</strong> : une faille du runtime peut casser l'isolation de tous les conteneurs.</li>
+<li>Rootless = le runtime (ou le conteneur) tourne sans root sur l'hôte ; ça réduit l'impact d'une évasion.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Le socket du runtime contourne RBAC, admission et audit.</li>
+<li>Jamais monté dans les Pods applicatifs (bloqué par baseline car hostPath).</li>
+<li>Runtime à jour, seccomp/AppArmor par défaut, rootless ou sandbox si possible.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 CRI, containerd, CRI-O</span> (KCNA) et sandboxes (1.4). Le montage du socket est une technique classique d'<strong>escalade de privilèges</strong> (4.7).</p></div>
+</main>
+</body>
+</html>

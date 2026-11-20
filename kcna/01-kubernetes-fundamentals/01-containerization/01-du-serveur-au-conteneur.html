@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Du serveur au conteneur · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/01-containerization/01-du-serveur-au-conteneur"></script>
+</head>
+<body>
+<main class="content">
+<h1>Du serveur au conteneur</h1>
+<p class="lead">Pourquoi tout le monde met ses applications dans des conteneurs ? Pour le comprendre, il faut voir les deux étapes d'avant.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le lendemain du crash, Jade fait le bilan. Sur le serveur unique, tous les services partagent le même système. Le service <code>paiement</code> a besoin de Python 3.9, le service <code>commandes</code> de Python 3.12. Malik a installé les deux « en bricolant ». Résultat : personne n'ose plus mettre à jour quoi que ce soit.</p>
+<div class="dialog"><p><b>Malik :</b> Pourtant, sur ma machine, ça marche !</p>
+<p><b>Jade :</b> Oui, mais ta machine, ce n'est pas la production.</p></div>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>conteneur</strong> emballe une application <strong>avec tout ce dont elle a besoin</strong> (ses bibliothèques, son interpréteur, sa configuration par défaut) et la fait tourner <strong>isolée</strong> des autres. Ainsi, elle se comporte pareil sur le portable de Malik, sur le serveur de test et en production.</p>
+<p>Contrairement à une machine virtuelle, un conteneur <strong>n'embarque pas de système d'exploitation complet</strong> : tous les conteneurs d'une machine partagent le <strong>noyau</strong> (le <em>kernel</em>) de l'hôte. C'est pour ça qu'ils sont légers et démarrent en une fraction de seconde.</p>
+</div>
+
+<div class="box analogy"><span class="box-title">🏠 L'analogie du logement</span>
+<ul>
+<li><strong>Serveur physique</strong> : une grande maison où tout le monde vit dans le même salon. Si quelqu'un met le feu à la cuisine, tout le monde est touché.</li>
+<li><strong>Machine virtuelle</strong> : plusieurs maisons complètes sur le même terrain. Chacune a ses fondations, sa chaudière, sa plomberie. C'est très isolé, mais lourd et cher.</li>
+<li><strong>Conteneur</strong> : des appartements dans un immeuble. Chacun a sa porte et ses murs, mais tous partagent les fondations et la plomberie (le noyau). C'est rapide à construire et économique.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma : trois époques</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Serveur physique, machines virtuelles et conteneurs">
+  <text class="t tb" x="115" y="22">Serveur physique</text>
+  <text class="t tb" x="340" y="22">Machines virtuelles</text>
+  <text class="t tb" x="565" y="22">Conteneurs</text>
+  <!-- col 1 -->
+  <rect class="pd" x="20" y="60" width="190" height="100" rx="8"/><text class="t" x="115" y="98">front + commandes</text><text class="t" x="115" y="118">+ paiement…</text><text class="t ts" x="115" y="140">tout mélangé</text>
+  <rect class="cp" x="20" y="168" width="190" height="34" rx="6"/><text class="t" x="115" y="190">Système d'exploitation</text>
+  <rect class="gr" x="20" y="210" width="190" height="34" rx="6"/><text class="t" x="115" y="232">Matériel</text>
+  <!-- col 2 -->
+  <rect class="pd" x="245" y="60" width="90" height="40" rx="6"/><text class="t" x="290" y="85">front</text>
+  <rect class="cp" x="245" y="104" width="90" height="56" rx="6"/><text class="t ts" x="290" y="128">OS invité</text><text class="t ts" x="290" y="145">complet</text>
+  <rect class="pd" x="345" y="60" width="90" height="40" rx="6"/><text class="t" x="390" y="85">paiement</text>
+  <rect class="cp" x="345" y="104" width="90" height="56" rx="6"/><text class="t ts" x="390" y="128">OS invité</text><text class="t ts" x="390" y="145">complet</text>
+  <rect class="pu" x="245" y="168" width="190" height="34" rx="6"/><text class="t" x="340" y="190">Hyperviseur</text>
+  <rect class="gr" x="245" y="210" width="190" height="34" rx="6"/><text class="t" x="340" y="232">Matériel</text>
+  <!-- col 3 -->
+  <rect class="pd" x="470" y="80" width="58" height="38" rx="6"/><text class="t ts" x="499" y="103">front</text>
+  <rect class="pd" x="536" y="80" width="58" height="38" rx="6"/><text class="t ts" x="565" y="103">cmd</text>
+  <rect class="pd" x="602" y="80" width="58" height="38" rx="6"/><text class="t ts" x="631" y="103">paie</text>
+  <rect class="nd" x="470" y="126" width="190" height="34" rx="6"/><text class="t" x="565" y="148">Runtime de conteneurs</text>
+  <rect class="cp" x="470" y="168" width="190" height="34" rx="6"/><text class="t" x="565" y="190">OS hôte + noyau partagé</text>
+  <rect class="gr" x="470" y="210" width="190" height="34" rx="6"/><text class="t" x="565" y="232">Matériel</text>
+</svg>
+<figcaption>Une VM virtualise du <strong>matériel</strong> (chaque VM a son OS). Un conteneur isole un <strong>processus</strong> (tous partagent le noyau).</figcaption>
+</figure>
+
+<h2>Comparaison rapide</h2>
+<div class="table-wrap"><table>
+<tr><th></th><th>Machine virtuelle</th><th>Conteneur</th></tr>
+<tr><td>Ce qu'on isole</td><td>Une machine entière (matériel virtuel)</td><td>Un ou plusieurs processus</td></tr>
+<tr><td>Système d'exploitation</td><td>Un OS complet par VM</td><td>Noyau partagé avec l'hôte</td></tr>
+<tr><td>Taille</td><td>Des Go</td><td>Des Mo à quelques centaines de Mo</td></tr>
+<tr><td>Démarrage</td><td>Des dizaines de secondes à des minutes</td><td>Moins d'une seconde à quelques secondes</td></tr>
+<tr><td>Isolation</td><td>Très forte</td><td>Bonne, mais plus faible (noyau commun)</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret</h2>
+<p>Malik lance le service <code>commandes</code> dans un conteneur sur son portable. Plus besoin d'installer Python à la main : il est dans l'image.</p>
+<pre><code class="sh">
+$ docker run -d --name commandes -p 8080:8080 registry.cloudpizza.fr/commandes:1.0
+# -d             : en arrière-plan
+# --name         : un nom lisible pour le conteneur
+# -p 8080:8080   : le port 8080 de la machine renvoie vers le port 8080 du conteneur
+# registry.../commandes:1.0 : l'image à utiliser (on verra ce que c'est juste après)
+
+$ docker ps
+CONTAINER ID   IMAGE                                 STATUS         NAMES
+3f2a9c1b7d4e   registry.cloudpizza.fr/commandes:1.0  Up 2 seconds   commandes
+</code></pre>
+<p>Jade lancera <strong>exactement la même commande</strong> sur le serveur de production, et obtiendra exactement le même résultat. Le problème du « ça marche sur ma machine » disparaît.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un conteneur n'est pas une « petite VM ».</strong> Il n'a pas de noyau à lui : c'est un processus isolé.</li>
+<li><strong>Un conteneur Linux a besoin d'un noyau Linux.</strong> Sur Mac ou Windows, Docker Desktop fait tourner discrètement une petite VM Linux.</li>
+<li><strong>Conteneurs et VM ne sont pas rivaux.</strong> Dans le cloud, les conteneurs tournent très souvent… dans des VM. Les nodes d'un cluster Kubernetes sont souvent des VM.</li>
+<li><strong>Docker n'est pas « le conteneur ».</strong> Docker est un outil parmi d'autres pour construire et lancer des conteneurs (page 5).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Un conteneur emballe une application et ses dépendances, et l'isole des autres.</li>
+<li>Tous les conteneurs d'une machine partagent le <strong>noyau</strong> de l'hôte. Une VM, elle, a son propre OS.</li>
+<li>Avantages : <strong>légers, rapides, portables, reproductibles</strong>.</li>
+<li>Contrepartie : l'isolation est moins forte qu'avec une VM.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Dans la commande ci-dessus, on a lancé une <strong>image</strong>. Qu'est-ce que c'est, et comment est-elle construite ? C'est la page suivante. Plus tard, dans le domaine Core Concepts, on verra que Kubernetes ne lance jamais un conteneur « tout seul » : il l'enveloppe dans un <strong>Pod</strong>.</p></div>
+</main>
+</body>
+</html>

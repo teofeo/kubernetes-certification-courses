@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ResourceQuota et LimitRange · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/03-requests-limits-quotas/02-quotas-et-limitrange"></script>
+</head>
+<body>
+<main class="content">
+<h1>ResourceQuota et LimitRange</h1>
+<p class="lead">Le <strong>ResourceQuota</strong> plafonne le total d'un namespace ; le <strong>LimitRange</strong> fixe des valeurs par défaut et des bornes par conteneur. En tant que développeur, tu les subis : il faut savoir les lire.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade a posé un quota sur le namespace <code>fidelite</code>. Le lendemain, le Pod de test de Nora est refusé : « must specify limits.memory ». Puis le scale à 6 réplicas reste bloqué à 4. Nora : « Qu'est-ce qui m'en empêche ? » Malik : <code>kubectl describe quota</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un plafond collectif, des règles individuelles</span>
+<ul>
+<li><strong>ResourceQuota</strong> : somme maximale des <code>requests.cpu</code>, <code>limits.memory</code>… et nombre d'objets (<code>pods</code>, <code>services</code>, <code>persistentvolumeclaims</code>, <code>configmaps</code>…) dans le namespace.</li>
+<li>Dès qu'un quota porte sur le CPU ou la mémoire, <strong>chaque Pod doit déclarer</strong> les valeurs correspondantes, sinon il est refusé.</li>
+<li><strong>LimitRange</strong> : <code>default</code> (limits par défaut), <code>defaultRequest</code>, <code>min</code>, <code>max</code> par conteneur. Il évite les refus en complétant les Pods qui n'ont rien déclaré.</li>
+<li>Ils s'appliquent à la <strong>création</strong> : les Pods existants ne sont pas touchés.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Quota et LimitRange dans l'admission">
+  <rect class="pd" x="10" y="50" width="130" height="50" rx="8"/><text class="t ts" x="75" y="71">nouveau Pod</text><text class="t ts" x="75" y="88">sans resources</text>
+  <rect class="nd" x="180" y="40" width="190" height="70" rx="8"/><text class="t tb" x="275" y="63">LimitRange</text><text class="t ts" x="275" y="82">ajoute les valeurs par défaut</text><text class="t ts" x="275" y="98">vérifie min / max</text>
+  <rect class="cp" x="410" y="40" width="190" height="70" rx="8"/><text class="t tb" x="505" y="63">ResourceQuota</text><text class="t ts" x="505" y="82">utilisé + demandé</text><text class="t ts" x="505" y="98">≤ plafond ?</text>
+  <path class="ln" d="M140,75 H177"/><path class="ln" d="M370,75 H407"/><path class="ln" d="M600,75 H640"/><text class="t ts" x="650" y="70">✔</text>
+</svg>
+<figcaption>Deux contrôleurs d'admission : le LimitRange complète, le quota compte.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k create quota fidelite-quota -n fidelite --hard=requests.cpu=2,requests.memory=2Gi,limits.memory=4Gi,pods=10
+$ k describe quota fidelite-quota -n fidelite
+Resource         Used   Hard
+--------         ----   ----
+limits.memory    2Gi    4Gi
+pods             4      10
+requests.cpu     1      2
+requests.memory  1Gi    2Gi
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defauts
+  namespace: fidelite
+spec:
+  limits:
+  - type: Container
+    defaultRequest: { cpu: 100m, memory: 128Mi }
+    default:        { memory: 256Mi }
+    max:            { memory: 1Gi }
+</code></pre>
+<p>Le scale bloqué : le contrôleur de ReplicaSet reçoit le refus du quota. On le voit dans <code>kubectl describe rs</code> (événement <code>FailedCreate … exceeded quota</code>).</p>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k get quota,limitrange -n fidelite
+$ k describe limitrange defauts -n fidelite
+$ k get events -n fidelite --field-selector reason=FailedCreate
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite-recette</div>
+<p>Crée le ResourceQuota <code>recette</code> : au plus 5 Pods, 1 CPU et 1Gi de mémoire en requests, 2Gi en limits mémoire. Ajoute un LimitRange <code>defauts</code> qui donne à chaque conteneur 100m CPU / 128Mi en requests et 256Mi en limit mémoire par défaut.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create quota recette -n fidelite-recette --hard=pods=5,requests.cpu=1,requests.memory=1Gi,limits.memory=2Gi
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defauts
+  namespace: fidelite-recette
+spec:
+  limits:
+  - type: Container
+    defaultRequest: { cpu: 100m, memory: 128Mi }
+    default: { memory: 256Mi }
+</code></pre>
+<pre><code class="sh">
+$ k run t --image=busybox:1.36 -n fidelite-recette -- sleep 60
+$ k get pod t -n fidelite-recette -o jsonpath='{.spec.containers[0].resources}'   # valeurs ajoutées
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un Deployment accepté mais sans Pods : le refus du quota est dans les événements du ReplicaSet.</li>
+<li><code>default</code> = limits par défaut ; <code>defaultRequest</code> = requests par défaut. On confond souvent.</li>
+<li>Quota sur <code>limits.memory</code> sans LimitRange : tout Pod sans limit mémoire est refusé.</li>
+<li>Changer un quota ne supprime pas les Pods déjà au-dessus.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>create quota --hard=…</code>, <code>describe quota</code> (Used / Hard).</li>
+<li>LimitRange : default, defaultRequest, min, max par conteneur.</li>
+<li>Les deux agissent à l'admission, sur les nouveaux Pods.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les quotas ont arrêté le mineur du prologue en <span class="spiral">🔁 KCSA (isolation)</span>. Sous-domaine suivant : la configuration de l'application, avec les ConfigMaps.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Construire, taguer, pousser · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/01-container-images/02-construire-taguer-pousser"></script>
+</head>
+<body>
+<main class="content">
+<h1>Construire, taguer, pousser</h1>
+<p class="lead">De Dockerfile à image disponible pour le cluster : <code>build</code>, <code>tag</code>, <code>push</code>. Et parfois, sans registre : <code>save</code> en archive.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Nora a construit son image en local et l'a mise dans un Pod : <code>ErrImagePull</code>. Malik : « Le cluster ne voit pas ton portable. Une image doit être dans un registre que les nodes peuvent joindre, avec un nom complet. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un nom complet, puis un envoi</span>
+<ul>
+<li>Nom complet d'une image : <code>registre/chemin/nom:tag</code>, par exemple <code>registry.cloudpizza.fr/fidelite:1.0</code>. Sans registre, c'est Docker Hub (<code>docker.io/library/…</code>) ; sans tag, c'est <code>latest</code>.</li>
+<li><code>build -t</code> construit et nomme ; <code>tag</code> ajoute un autre nom à la même image ; <code>push</code> l'envoie au registre.</li>
+<li>Docker et Podman ont les mêmes commandes (Podman fonctionne sans démon et sans root). Buildah et Kaniko construisent aussi des images, Kaniko directement dans un Pod.</li>
+<li><code>save</code> exporte une image en archive <code>.tar</code> (format OCI ou Docker), <code>load</code> la réimporte : utile sans registre.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Du Dockerfile au node">
+  <rect class="b" x="10" y="45" width="110" height="50" rx="8"/><text class="t" x="65" y="75">Dockerfile</text>
+  <rect class="pd" x="160" y="45" width="140" height="50" rx="8"/><text class="t ts" x="230" y="66">image locale</text><text class="t ts tm" x="230" y="84">fidelite:1.0</text>
+  <rect class="cp" x="350" y="45" width="160" height="50" rx="8"/><text class="t ts" x="430" y="66">registre</text><text class="t ts tm" x="430" y="84">registry.cloudpizza.fr</text>
+  <rect class="nd" x="560" y="45" width="110" height="50" rx="8"/><text class="t" x="615" y="75">node</text>
+  <path class="ln" d="M120,70 H157"/><text class="t ts" x="140" y="40">build</text>
+  <path class="ln" d="M300,70 H347"/><text class="t ts" x="324" y="40">tag + push</text>
+  <path class="ln" d="M510,70 H557"/><text class="t ts" x="534" y="40">pull</text>
+  <path class="lnd" d="M230,95 V125 H560"/><text class="t ts" x="400" y="140">save → .tar → load (sans registre)</text>
+</svg>
+<figcaption>Le kubelet ne peut télécharger qu'une image publiée dans un registre accessible.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ docker build -t fidelite:1.0 .                                    # construire (le . = le contexte)
+$ docker tag fidelite:1.0 registry.cloudpizza.fr/fidelite:1.0       # donner le nom complet
+$ docker push registry.cloudpizza.fr/fidelite:1.0                   # envoyer
+$ docker build -t registry.cloudpizza.fr/fidelite:1.1 -f docker/Dockerfile.prod .   # autre fichier
+$ podman save -o /opt/course/2/fidelite.tar fidelite:1.0            # archive
+$ podman save --format oci-archive -o fidelite-oci.tar fidelite:1.0 # archive au format OCI
+$ docker image ls | grep fidelite
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<p>À l'examen, l'énoncé dit quel outil est installé (souvent Docker ou Podman). Les options utiles :</p>
+<pre><code class="sh">
+$ podman build -t nom:tag -f Chemin/Dockerfile Chemin/contexte
+$ podman tag nom:tag autre/nom:tag2
+$ podman save -o fichier.tar nom:tag          # puis vérifier : ls -lh fichier.tar
+$ podman images                                # vérifier que le tag existe
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-build · Podman installé</div>
+<p>Construis l'image à partir de <code>/opt/course/2/image/Dockerfile</code> avec deux tags : <code>fidelite:2.0</code> et <code>registry.cloudpizza.fr/fidelite:2.0</code>. Pousse le second, puis exporte <code>fidelite:2.0</code> au format OCI dans <code>/opt/course/2/fidelite.tar</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ cd /opt/course/2/image
+$ podman build -t fidelite:2.0 -t registry.cloudpizza.fr/fidelite:2.0 .
+$ podman push registry.cloudpizza.fr/fidelite:2.0
+$ podman save --format oci-archive -o /opt/course/2/fidelite.tar fidelite:2.0
+$ ls -lh /opt/course/2/fidelite.tar
+</code></pre>
+<p><code>-t</code> peut être répété. Le contexte de build (<code>.</code>) est le dossier envoyé au moteur : les <code>COPY</code> s'y réfèrent.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Oublier le registre dans le nom : <code>push fidelite:1.0</code> part vers Docker Hub (et échoue).</li>
+<li>Réutiliser le même tag pour une nouvelle image : les nodes qui l'ont en cache ne la retéléchargent pas (avec <code>imagePullPolicy: IfNotPresent</code>).</li>
+<li>Confondre le chemin du Dockerfile (<code>-f</code>) et le contexte (dernier argument).</li>
+<li>Registre privé sans <code>imagePullSecrets</code> : <code>ErrImagePull</code> avec « unauthorized ».</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>build -t</code>, <code>tag</code>, <code>push</code>, <code>save -o</code> / <code>load -i</code>.</li>
+<li>Nom complet : <code>registre/nom:tag</code> ; un nouveau contenu mérite un nouveau tag.</li>
+<li>Docker et Podman : mêmes commandes.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les registres et les <code>imagePullSecrets</code> ont été vus en <span class="spiral">🔁 KCNA (registres)</span>, les digests en <span class="spiral">🔁 KCSA</span>. Page suivante : partir d'une image existante et la modifier.</p></div>
+</main>
+</body>
+</html>

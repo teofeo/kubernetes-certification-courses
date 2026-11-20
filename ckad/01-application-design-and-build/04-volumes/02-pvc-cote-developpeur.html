@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le PVC, côté développeur · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/04-volumes/02-pvc-cote-developpeur"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le PVC, côté développeur</h1>
+<p class="lead">Le développeur ne crée pas de disque : il <strong>demande</strong> du stockage avec un PersistentVolumeClaim, et le monte dans son Pod. La StorageClass fait le reste.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p><code>fidelite</code> génère des cartes de fidélité en PDF, à garder un an. Nora les écrit dans un <code>emptyDir</code>… et tout disparaît au premier redémarrage du Pod. Malik : « Pour garder des fichiers, il faut un PVC. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : une demande, un lien, un montage</span>
+<ul>
+<li><strong>PVC</strong> : « je veux 5 Gi, en ReadWriteOnce, de classe <code>rapide</code> ». Il est dans un namespace.</li>
+<li><strong>StorageClass</strong> : crée le PV (le vrai disque) à la demande. Sans <code>storageClassName</code>, la classe par défaut est utilisée ; avec <code>storageClassName: ""</code>, on veut un PV créé à la main.</li>
+<li><strong>Lien</strong> (binding) : un PVC est lié à un seul PV qui correspond (taille, accessModes, classe). Statut <code>Bound</code>.</li>
+<li><strong>Montage</strong> : dans le Pod, un volume <code>persistentVolumeClaim: { claimName: … }</code>.</li>
+<li><strong>accessModes</strong> : <code>ReadWriteOnce</code> (un node), <code>ReadOnlyMany</code>, <code>ReadWriteMany</code> (plusieurs nodes), <code>ReadWriteOncePod</code> (un seul Pod).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Pod, PVC, PV, StorageClass">
+  <rect class="pd" x="10" y="50" width="130" height="50" rx="8"/><text class="t ts" x="75" y="71">Pod</text><text class="t ts" x="75" y="88">claimName</text>
+  <rect class="cp" x="180" y="50" width="150" height="50" rx="8"/><text class="t ts" x="255" y="71">PVC cartes-pdf</text><text class="t ts" x="255" y="88">5Gi · RWO · rapide</text>
+  <rect class="nd" x="370" y="50" width="130" height="50" rx="8"/><text class="t ts" x="435" y="71">PV pvc-91c2…</text><text class="t ts" x="435" y="88">(créé à la demande)</text>
+  <rect class="pu" x="540" y="50" width="130" height="50" rx="8"/><text class="t ts" x="605" y="71">StorageClass</text><text class="t ts" x="605" y="88">rapide (CSI)</text>
+  <path class="ln" d="M140,75 H177"/><path class="ln" d="M330,75 H367"/><path class="lnd" d="M540,75 H503"/>
+  <text class="t ts" x="255" y="125">namespace fidelite</text><text class="t ts" x="505" y="125">niveau cluster</text>
+</svg>
+<figcaption>Le développeur écrit le PVC et le Pod. Le PV et la StorageClass relèvent de l'administrateur (et de la CKA).</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: cartes-pdf
+  namespace: fidelite
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: rapide
+  resources:
+    requests:
+      storage: 5Gi
+---
+# dans le Deployment fidelite
+    spec:
+      containers:
+      - name: fidelite
+        volumeMounts:
+        - { name: cartes, mountPath: /var/lib/fidelite/cartes }
+      volumes:
+      - name: cartes
+        persistentVolumeClaim:
+          claimName: cartes-pdf
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<p>Pas de <code>kubectl create pvc</code> : on copie un exemple de la documentation (page « Persistent Volumes »), ou on l'écrit de mémoire, il est court.</p>
+<pre><code class="sh">
+$ k get pvc -n fidelite                       # STATUS Bound ?
+$ k describe pvc cartes-pdf -n fidelite       # les événements si Pending
+$ k get sc                                     # les classes disponibles, (default) = classe par défaut
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Un PV <code>pv-archives</code> (2Gi, ReadWriteOnce, <code>storageClassName: manuel</code>) existe. Crée le PVC <code>archives</code> qui s'y lie, puis le Pod <code>archiveur</code> (image <code>busybox:1.36</code>, <code>sleep 3600</code>) qui le monte sur <code>/archives</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: archives
+  namespace: fidelite
+spec:
+  storageClassName: manuel          # même classe que le PV
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: archiveur
+  namespace: fidelite
+spec:
+  containers:
+  - name: archiveur
+    image: busybox:1.36
+    command: ["sleep", "3600"]
+    volumeMounts:
+    - { name: archives, mountPath: /archives }
+  volumes:
+  - name: archives
+    persistentVolumeClaim:
+      claimName: archives
+</code></pre>
+<pre><code class="sh">
+$ k get pvc archives -n fidelite       # Bound, VOLUME pv-archives
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Classe, taille ou accessModes incompatibles avec le PV : le PVC reste Pending.</li>
+<li>PVC dans un autre namespace que le Pod : introuvable.</li>
+<li>Un PVC <code>ReadWriteOnce</code> partagé par des Pods sur des nodes différents : « Multi-Attach error ».</li>
+<li>Avec <code>WaitForFirstConsumer</code>, un PVC Pending est normal tant qu'aucun Pod ne l'utilise.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Le développeur écrit le PVC (taille, accessModes, classe) et le monte via <code>claimName</code>.</li>
+<li><code>Bound</code> = lié à un PV ; Pending = lire les événements.</li>
+<li>RWO, ROX, RWX, RWOP.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>PV, PVC et StorageClass viennent de la <span class="spiral">🔁 KCNA (stockage)</span>. Dernière page du domaine : le cas où chaque Pod a besoin de son propre disque.</p></div>
+</main>
+</body>
+</html>

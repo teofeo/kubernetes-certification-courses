@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StorageClass et CSI · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/02-storage/03-storageclass-et-csi"></script>
+</head>
+<body>
+<main class="content">
+<h1>StorageClass et CSI</h1>
+<p class="lead">Fini les disques préparés à l'avance : une demande (PVC) suffit, et le disque est créé automatiquement, du bon type, chez le bon fournisseur.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade a préparé 3 PV à la main. Le lendemain, Malik en demande 4 de plus pour Kafka, puis l'équipe data en veut 10. Jade ne veut pas devenir « la personne qui crée des disques ». Elle veut que ça se fasse <strong>tout seul</strong>, avec deux gammes : <code>rapide</code> (SSD) et <code>standard</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>Une <strong>StorageClass</strong> décrit une <strong>gamme de stockage</strong> : quel <strong>provisioner</strong> (le pilote qui sait créer les disques) et quels paramètres (type de disque, réplication…).</li>
+<li>Quand un PVC demande une StorageClass, le provisioner <strong>crée automatiquement</strong> le disque réel <strong>et</strong> le PV correspondant. C'est le <strong>provisionnement dynamique</strong>.</li>
+<li>Une StorageClass peut être marquée <strong>par défaut</strong> : elle est utilisée par les PVC qui n'en précisent aucune.</li>
+</ul>
+<p>Les provisioners modernes sont des pilotes <strong>CSI</strong> (<em>Container Storage Interface</em>) : un standard qui permet à n'importe quel fournisseur de stockage de se brancher sur Kubernetes, sans modifier le code de Kubernetes.</p>
+</div>
+
+<h2>🗺️ Le schéma : statique ou dynamique</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 240" role="img" aria-label="Provisionnement statique et dynamique">
+  <text class="t tb" x="160" y="22">Statique</text>
+  <rect class="gr" x="30" y="40" width="260" height="40" rx="8"/><text class="t ts" x="160" y="65">① l'admin crée le disque et le PV</text>
+  <rect class="nd" x="30" y="95" width="260" height="40" rx="8"/><text class="t ts" x="160" y="120">② le développeur crée un PVC</text>
+  <rect class="pu" x="30" y="150" width="260" height="40" rx="8"/><text class="t ts" x="160" y="175">③ Kubernetes lie le PVC au PV</text>
+  <text class="t tb" x="510" y="22">Dynamique</text>
+  <rect class="nd" x="380" y="40" width="270" height="40" rx="8"/><text class="t ts" x="515" y="65">① PVC avec storageClassName: rapide</text>
+  <rect class="cp" x="380" y="95" width="270" height="40" rx="8"/><text class="t ts" x="515" y="120">② le pilote CSI crée le disque + le PV</text>
+  <rect class="pu" x="380" y="150" width="270" height="40" rx="8"/><text class="t ts" x="515" y="175">③ lien automatique, Bound ✓</text>
+  <path class="ln" d="M160,80 V91"/><path class="ln" d="M160,135 V146"/><path class="ln" d="M515,80 V91"/><path class="ln" d="M515,135 V146"/>
+  <text class="t ts" x="340" y="220">Le dynamique est devenu la norme : personne ne prépare de disques à l'avance.</text>
+</svg>
+<figcaption>Avec une StorageClass, la demande crée l'offre.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: rapide
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "false"
+provisioner: ebs.csi.aws.com            # le pilote CSI (ici celui d'AWS)
+parameters:
+  type: gp3                             # paramètres propres au fournisseur
+reclaimPolicy: Delete                   # supprimer le disque avec le PVC
+allowVolumeExpansion: true              # on pourra agrandir le volume plus tard
+volumeBindingMode: WaitForFirstConsumer # créer le disque seulement quand un Pod est placé
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: donnees-kafka
+spec:
+  storageClassName: rapide              # la gamme voulue
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 50Gi
+</code></pre>
+<p><code>WaitForFirstConsumer</code> évite un piège : créer un disque dans la zone A alors que le Pod sera placé dans la zone B. On attend de savoir où va le Pod.</p>
+
+<h2>CSI : le standard du stockage</h2>
+<ul>
+<li>Avant CSI, les pilotes de stockage étaient <strong>intégrés au code de Kubernetes</strong> (<em>in-tree</em>). Chaque correction demandait une nouvelle version de Kubernetes.</li>
+<li>Avec CSI, les pilotes sont <strong>externes</strong> (<em>out-of-tree</em>) et livrés par les fournisseurs. Ils tournent souvent en <strong>DaemonSet</strong> sur les nodes, plus un contrôleur.</li>
+<li>CSI apporte aussi les <strong>snapshots</strong> (<code>VolumeSnapshot</code>), l'agrandissement et le clonage de volumes.</li>
+<li>Des projets CNCF fournissent du stockage dans le cluster : <strong>Rook</strong> (pour Ceph, gradué) ou <strong>Longhorn</strong>.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>CSI = stockage. CNI = réseau. CRI = runtime.</strong></li>
+<li>Un PVC sans <code>storageClassName</code> utilise la classe <strong>par défaut</strong>, s'il y en a une.</li>
+<li>La StorageClass est un objet <strong>de niveau cluster</strong>.</li>
+<li>Le <code>reclaimPolicy</code> par défaut d'une StorageClass est <strong>Delete</strong> : supprimer le PVC supprime les données.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>StorageClass</strong> = une gamme de stockage (provisioner + paramètres).</li>
+<li><strong>Provisionnement dynamique</strong> : le PVC déclenche la création du disque et du PV.</li>
+<li><strong>CSI</strong> = interface standard pour brancher n'importe quel stockage, avec des pilotes externes.</li>
+<li><code>WaitForFirstConsumer</code>, <code>allowVolumeExpansion</code>, snapshots.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>CSI complète la famille des interfaces standard : <strong>CRI</strong> <span class="spiral">🔁 Runtimes</span>, <strong>CNI</strong> <span class="spiral">🔁 Networking</span>, <strong>CSI</strong>. Ce trio sera au cœur des <span class="spiral">🔁 Standards ouverts</span> (domaine 4). Les données sont maintenant en sécurité… du moins contre les pannes. Et contre les humains malveillants ? Direction <strong>Security</strong>.</p></div>
+</main>
+</body>
+</html>

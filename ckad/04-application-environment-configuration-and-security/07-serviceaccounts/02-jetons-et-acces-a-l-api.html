@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jetons et accès à l'API · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/07-serviceaccounts/02-jetons-et-acces-a-l-api"></script>
+</head>
+<body>
+<main class="content">
+<h1>Jetons et accès à l'API</h1>
+<p class="lead">L'identité d'un ServiceAccount est un jeton (JWT), monté automatiquement dans le Pod. L'application s'en sert pour appeler l'API ; si elle n'en a pas besoin, on ne le monte pas.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès rappelle l'attaque du prologue de la KCSA : « Le jeton monté dans <code>livraison</code> a ouvert la porte. <code>fidelite</code> appelle l'API, il garde son jeton. Mais <code>vitrine</code> n'en a aucun besoin : on le retire. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un jeton projeté, court et lié au Pod</span>
+<ul>
+<li>Par défaut, le kubelet monte un jeton dans <code>/var/run/secrets/kubernetes.io/serviceaccount/</code> (avec <code>ca.crt</code> et <code>namespace</code>).</li>
+<li>Ce jeton est <strong>projeté</strong> : durée limitée, renouvelé automatiquement, invalide si le Pod disparaît.</li>
+<li><code>automountServiceAccountToken: false</code> (dans le Pod ou le ServiceAccount) : pas de jeton monté.</li>
+<li><code>kubectl create token &lt;sa&gt;</code> : crée un jeton à durée limitée, pour tester ou pour un outil externe.</li>
+<li>L'application appelle <code>https://kubernetes.default.svc</code> avec l'en-tête <code>Authorization: Bearer &lt;jeton&gt;</code>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 140" role="img" aria-label="Jeton et appel à l'API">
+  <rect class="zone" x="10" y="15" width="300" height="110" rx="10"/><text class="ts" x="22" y="33">Pod fidelite</text>
+  <rect class="pd" x="25" y="45" width="130" height="64" rx="6"/><text class="t ts" x="90" y="70">application</text><text class="t ts" x="90" y="88">lit le jeton</text>
+  <rect class="nd" x="170" y="45" width="125" height="64" rx="6"/><text class="t ts" x="232" y="67">/var/run/secrets/</text><text class="t ts" x="232" y="83">…/serviceaccount/</text><text class="t ts" x="232" y="99">token (1 h)</text>
+  <rect class="cp" x="400" y="45" width="270" height="64" rx="8"/><text class="t tb" x="535" y="70">kubernetes.default.svc</text><text class="t ts" x="535" y="90">Bearer jeton → RBAC du SA</text>
+  <path class="ln" d="M310,77 H397"/>
+</svg>
+<figcaption>Le jeton est renouvelé par le kubelet avant expiration ; l'application doit le relire.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k exec deploy/fidelite -n fidelite -- sh -c '
+  TOKEN=$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)
+  curl -s --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt \
+    -H "Authorization: Bearer $TOKEN" \
+    https://kubernetes.default.svc/apis/fidelite.cloudpizza.fr/v1/namespaces/fidelite/campagnes'
+$ k create token fidelite -n fidelite --duration=10m       # un jeton de test
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: vitrine
+  namespace: fidelite
+automountServiceAccountToken: false     # aucun Pod de ce SA ne reçoit de jeton…
+---
+# …sauf si le Pod le redemande : la valeur du Pod l'emporte
+spec:
+  serviceAccountName: vitrine
+  automountServiceAccountToken: false
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k exec pod/vitrine-5f… -n fidelite -- ls /var/run/secrets/kubernetes.io/serviceaccount   # doit échouer
+$ k patch sa vitrine -n fidelite -p '{"automountServiceAccountToken":false}'
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Génère un jeton valable 2 heures pour le ServiceAccount <code>rapports</code> et écris-le dans <code>/opt/course/15/token</code>. Puis modifie le Deployment <code>vitrine</code> pour qu'aucun jeton ne soit monté dans ses Pods.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create token rapports -n fidelite --duration=2h &gt; /opt/course/15/token
+$ k patch deployment vitrine -n fidelite -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}'
+$ k rollout status deployment/vitrine -n fidelite
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Chercher un Secret de jeton créé automatiquement : depuis Kubernetes 1.24, il n'y en a plus (jetons projetés).</li>
+<li><code>automountServiceAccountToken</code> du Pod l'emporte sur celui du ServiceAccount.</li>
+<li>Une application qui lit le jeton une seule fois au démarrage : il expire (le kubelet le renouvelle dans le fichier).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Jeton projeté monté dans <code>/var/run/secrets/kubernetes.io/serviceaccount/</code>.</li>
+<li><code>automountServiceAccountToken: false</code> si l'application n'appelle pas l'API.</li>
+<li><code>kubectl create token sa --duration=…</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Jetons projetés et vol de jeton : <span class="spiral">🔁 KCSA (Authentication)</span>. Dernier sous-domaine du domaine 4 : le securityContext.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 5 : Platform Security · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcsa/05-platform-security/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCSA · Domaine 5</span><span class="badge muted">16 % de l'examen</span></div>
+<h1>Domaine 5 : Platform Security</h1>
+<p class="lead">Au-delà des composants du cluster : tout ce qui entoure les workloads. D'où viennent les images, comment on les admet, comment les composants se font confiance, comment le trafic est protégé et comment on détecte une attaque en cours.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p>Le cluster est durci. Mais Inès pose trois nouvelles questions : « Comment être sûrs que l'image qui tourne est celle que notre CI a construite ? Comment nos services savent-ils à qui ils parlent ? Et si ça recommence, le saurons-nous en minutes plutôt qu'en heures ? »</p>
+</div>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>Supply Chain Security (5.1)</strong> : les attaques de la chaîne d'approvisionnement, signer et attester.</li>
+<li><strong>Image Repository (5.2)</strong> : un registre de confiance.</li>
+<li><strong>Admission Control (5.7)</strong> : webhooks, moteurs de politiques, vérification des images.</li>
+<li><strong>PKI (5.5)</strong> : les autorités de certification du cluster et le cycle de vie des certificats.</li>
+<li><strong>Connectivity (5.6)</strong> : les chemins réseau entre control plane, nodes et extérieur.</li>
+<li><strong>Service Mesh (5.4)</strong> : mTLS et identités de workload.</li>
+<li><strong>Observability (5.3)</strong> : détecter à l'exécution.</li>
+</ol>
+
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

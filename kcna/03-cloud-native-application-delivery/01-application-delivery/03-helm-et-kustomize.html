@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Helm et Kustomize · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/01-application-delivery/03-helm-et-kustomize"></script>
+</head>
+<body>
+<main class="content">
+<h1>Helm et Kustomize</h1>
+<p class="lead">Deux façons d'éviter le copier-coller de YAML : Helm fabrique les manifestes à partir de modèles, Kustomize les assemble à partir d'une base et de retouches.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Les manifestes de recette et de prod sont identiques à 95 %. Seuls changent le nombre de répliques, le nom de domaine et les ressources. Malik a copié tous les fichiers dans deux dossiers… et a oublié de reporter un correctif en prod. Et Jade voudrait installer Prometheus sans écrire 40 fichiers à la main.</p>
+</div>
+
+<h2>Helm : le gestionnaire de paquets</h2>
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p><strong>Helm</strong> (projet gradué de la CNCF) est le « gestionnaire de paquets » de Kubernetes, comme <code>apt</code> ou <code>npm</code> :</p>
+<ul>
+<li>Un <strong>chart</strong> est un paquet : des <strong>modèles</strong> (<em>templates</em>) de manifestes avec des trous, et un fichier <strong><code>values.yaml</code></strong> qui donne les valeurs par défaut.</li>
+<li>À l'installation, Helm <strong>remplit les modèles</strong> avec les valeurs choisies et applique le résultat.</li>
+<li>Chaque installation est une <strong>release</strong>, versionnée : on peut la mettre à jour (<code>upgrade</code>) et revenir en arrière (<code>rollback</code>).</li>
+<li>Les charts se partagent dans des <strong>dépôts</strong> (y compris des registres OCI). On les cherche sur <strong>Artifact Hub</strong>.</li>
+</ul>
+</div>
+<p class="code-label">templates/deployment.yaml (extrait d'un chart)</p>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-commandes        # rempli à l'installation
+spec:
+  replicas: {{ .Values.replicas }}           # valeur venant de values.yaml
+  template:
+    spec:
+      containers:
+      - name: api
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+</code></pre>
+<pre><code class="sh">
+$ helm install commandes ./chart-commandes -f values-prod.yaml   # installer avec les valeurs de prod
+$ helm upgrade commandes ./chart-commandes --set image.tag=1.4    # mettre à jour
+$ helm rollback commandes 1                                       # revenir à la révision 1
+$ helm install monitoring prometheus-community/kube-prometheus-stack   # un chart public, tout prêt
+</code></pre>
+
+<h2>Kustomize : la base et les retouches</h2>
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p><strong>Kustomize</strong> ne fait <strong>pas de modèles</strong>. On écrit des manifestes YAML normaux (la <strong>base</strong>), puis des <strong>overlays</strong> par environnement qui décrivent seulement les <strong>différences</strong> (des <em>patches</em>). Il est <strong>intégré à kubectl</strong> : <code>kubectl apply -k</code>.</p>
+</div>
+<pre><code class="txt">
+deploiements/
+├── base/                       # les manifestes communs, en YAML pur
+│   ├── deployment.yaml
+│   ├── service.yaml
+│   └── kustomization.yaml
+└── overlays/
+    ├── recette/kustomization.yaml   # « comme la base, avec 1 réplique »
+    └── prod/kustomization.yaml      # « comme la base, avec 5 répliques et la version 1.4 »
+</code></pre>
+<p class="code-label">overlays/prod/kustomization.yaml</p>
+<pre><code class="yaml">
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: cloudpizza
+resources:
+- ../../base                    # on part de la base
+images:
+- name: registry.cloudpizza.fr/commandes
+  newTag: "1.4"                 # on change seulement le tag
+replicas:
+- name: commandes
+  count: 5                      # et le nombre de répliques
+</code></pre>
+<pre><code class="sh">
+$ kubectl apply -k overlays/prod       # Kustomize assemble base + overlay, puis applique
+</code></pre>
+
+<h2>Lequel choisir ?</h2>
+<div class="table-wrap"><table>
+<tr><th></th><th>Helm</th><th>Kustomize</th></tr>
+<tr><td>Principe</td><td>Modèles + valeurs</td><td>Base + patches, sans modèles</td></tr>
+<tr><td>Point fort</td><td>Distribuer et installer des applications tierces ; releases et rollback</td><td>Adapter ses propres manifestes par environnement ; YAML lisible</td></tr>
+<tr><td>Intégration</td><td>Outil séparé (<code>helm</code>)</td><td>Intégré à <code>kubectl -k</code></td></tr>
+</table></div>
+<p>Les deux se combinent très bien, et Argo CD comme Flux savent utiliser l'un et l'autre.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Kustomize n'utilise pas de templates</strong> : c'est sa différence fondamentale avec Helm.</li>
+<li><strong>Chart</strong> = le paquet. <strong>Release</strong> = une installation de ce paquet dans un cluster.</li>
+<li>Helm 3 n'a plus de composant côté serveur (l'ancien « Tiller » de Helm 2 a disparu).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Helm</strong> : charts (templates + <code>values.yaml</code>), releases, <code>install</code> / <code>upgrade</code> / <code>rollback</code>, Artifact Hub.</li>
+<li><strong>Kustomize</strong> : base + overlays, sans templates, <code>kubectl apply -k</code>.</li>
+<li>Tous deux évitent la duplication entre environnements.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ces outils alimentent le dépôt GitOps <span class="spiral">🔁 GitOps</span>. <span class="spiral">🔁 On y revient</span> en CKAD, où tu écriras tes propres charts. Une dernière question : <em>comment</em> faire basculer le trafic vers une nouvelle version, sans risque ? Page suivante : les <strong>stratégies de déploiement</strong>.</p></div>
+</main>
+</body>
+</html>

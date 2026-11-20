@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Capabilities et Pod Security · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/08-application-security/02-capabilities-et-pod-security"></script>
+</head>
+<body>
+<main class="content">
+<h1>Capabilities et Pod Security</h1>
+<p class="lead">Les capabilities découpent les pouvoirs de root en morceaux. On les retire toutes, puis on rajoute seulement ce qu'il faut. Le profil <code>restricted</code> impose justement ce réflexe.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le namespace <code>fidelite</code> passe en Pod Security <code>restricted</code>. Le nouveau Pod de Nora est refusé avec une liste de quatre violations. Malik : « C'est la checklist. On la connaît par cœur, et on a un modèle prêt dans le dépôt. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : drop ALL, puis le strict nécessaire</span>
+<ul>
+<li><code>capabilities.drop: ["ALL"]</code> retire tout ; <code>add</code> rajoute (noms <strong>sans</strong> le préfixe <code>CAP_</code> : <code>NET_BIND_SERVICE</code>, <code>NET_ADMIN</code>, <code>SYS_TIME</code>…).</li>
+<li><code>NET_BIND_SERVICE</code> : écouter sur un port inférieur à 1024 sans être root. C'est la seule que <code>restricted</code> autorise à ajouter.</li>
+<li>Le profil <strong>restricted</strong> exige : <code>runAsNonRoot: true</code>, <code>allowPrivilegeEscalation: false</code>, <code>capabilities.drop: ["ALL"]</code>, <code>seccompProfile</code> <code>RuntimeDefault</code> ou <code>Localhost</code>, pas de privileged, de hostPath, de hostNetwork…</li>
+<li>Le namespace choisit le profil par label : <code>pod-security.kubernetes.io/enforce: restricted</code>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="Checklist restricted">
+  <rect class="nd" x="10" y="15" width="320" height="130" rx="8"/><text class="t tb" x="170" y="38">checklist « restricted »</text>
+  <text class="ts tm" x="30" y="62">✔ runAsNonRoot: true</text><text class="ts tm" x="30" y="82">✔ allowPrivilegeEscalation: false</text><text class="ts tm" x="30" y="102">✔ capabilities.drop: ["ALL"]</text><text class="ts tm" x="30" y="122">✔ seccompProfile: RuntimeDefault</text>
+  <rect class="rd" x="360" y="15" width="310" height="130" rx="8"/><text class="t tb" x="515" y="38">interdit</text>
+  <text class="ts tm" x="380" y="62">✘ privileged: true</text><text class="ts tm" x="380" y="82">✘ hostPath, hostNetwork, hostPID</text><text class="ts tm" x="380" y="102">✘ capabilities.add (sauf NET_BIND_SERVICE)</text><text class="ts tm" x="380" y="122">✘ runAsUser: 0</text>
+</svg>
+<figcaption>Quatre lignes à ajouter, et le Pod passe en restricted.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k label namespace fidelite pod-security.kubernetes.io/enforce=restricted
+$ k run test --image=busybox:1.36 -n fidelite -- sleep 3600
+Error from server (Forbidden): pods "test" is forbidden: violates PodSecurity "restricted:latest":
+allowPrivilegeEscalation != false (container "test" must set securityContext.allowPrivilegeEscalation=false),
+unrestricted capabilities (container "test" must set securityContext.capabilities.drop=["ALL"]),
+runAsNonRoot != true (pod or container "test" must set securityContext.runAsNonRoot=true),
+seccompProfile (pod or container "test" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")
+</code></pre>
+<pre><code class="yaml">
+spec:
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+  - name: test
+    image: busybox:1.36
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+        add: ["NET_BIND_SERVICE"]     # seulement si l'application écoute sur le port 80
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k get ns fidelite --show-labels
+$ k label ns fidelite pod-security.kubernetes.io/warn=restricted   # tester sans bloquer
+$ k apply -f pod.yaml --dry-run=server                            # voir le refus sans rien créer
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite (enforce: restricted)</div>
+<p>Le Deployment <code>vitrine-v2</code> (nginx non root sur le port 8080) a 0 Pod prêt. Trouve pourquoi, puis corrige son template pour qu'il respecte le profil <code>restricted</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k describe rs -l app=vitrine-v2 -n fidelite | grep -A3 FailedCreate    # violations PodSecurity
+$ k edit deployment vitrine-v2 -n fidelite
+</code></pre>
+<pre><code class="yaml">
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+      - name: nginx
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: { drop: ["ALL"] }
+</code></pre>
+<pre><code class="sh">
+$ k rollout status deployment/vitrine-v2 -n fidelite
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>add: ["CAP_NET_ADMIN"]</code> : dans Kubernetes, sans le préfixe <code>CAP_</code>.</li>
+<li>Chercher l'erreur dans le Deployment : les refus de Pods sont dans les événements du ReplicaSet.</li>
+<li>Passer le namespace en <code>privileged</code> pour débloquer : on désactive la protection pour tout le monde.</li>
+<li><code>runAsNonRoot: true</code> + image qui démarre en root sans <code>runAsUser</code> : le Pod est admis mais ne démarre pas.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>drop: ["ALL"]</code> puis <code>add</code> minimal, sans <code>CAP_</code>.</li>
+<li>restricted : non root, pas d'escalade, drop ALL, seccomp RuntimeDefault.</li>
+<li>Refus de Pod : <code>describe rs</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les trois profils et leurs modes : <span class="spiral">🔁 KCSA (Pod Security)</span>. 🎉 Fin du domaine 4 ! <code>fidelite</code> est configuré et sécurisé : place au déploiement (domaine 2).</p></div>
+</main>
+</body>
+</html>

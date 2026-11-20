@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Écrire une NetworkPolicy · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/05-services-and-networking/01-networkpolicies/01-ecrire-une-networkpolicy"></script>
+</head>
+<body>
+<main class="content">
+<h1>Écrire une NetworkPolicy</h1>
+<p class="lead">Une NetworkPolicy choisit des Pods (<code>podSelector</code>) et liste ce qui peut entrer (<code>ingress</code>) ou sortir (<code>egress</code>). Tout ce qui n'est pas listé est refusé, pour les Pods sélectionnés.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès : « Seul <code>commandes</code> (namespace <code>cloudpizza</code>) et le contrôleur Ingress (namespace <code>ingress</code>) peuvent joindre <code>fidelite</code> sur le port 8080. Et <code>fidelite</code> ne sort que vers postgres, redis et le DNS. » Nora : « On commence par où ? » Malik : « Par le refus total, puis on ouvre. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : sélectionner, puis autoriser</span>
+<ul>
+<li><code>podSelector</code> : les Pods <strong>protégés</strong> (<code>{}</code> = tous ceux du namespace).</li>
+<li><code>policyTypes</code> : <code>Ingress</code>, <code>Egress</code> ou les deux. Un type listé sans règle = tout refusé dans ce sens.</li>
+<li>Sources et destinations : <code>podSelector</code> (même namespace), <code>namespaceSelector</code> (autres namespaces), les deux dans le <strong>même élément</strong> (ET), <code>ipBlock</code> (plages d'IP). Plus <code>ports</code>.</li>
+<li>Les politiques s'additionnent : on ne peut qu'autoriser.</li>
+<li>Elles ne fonctionnent que si le CNI les applique (Calico, Cilium…).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Flux autorisés vers et depuis fidelite">
+  <rect class="b" x="10" y="20" width="160" height="40" rx="8"/><text class="t ts" x="90" y="45">commandes (cloudpizza)</text>
+  <rect class="b" x="10" y="80" width="160" height="40" rx="8"/><text class="t ts" x="90" y="105">contrôleur Ingress</text>
+  <rect class="rd" x="10" y="140" width="160" height="40" rx="8"/><text class="t ts" x="90" y="165">tout autre Pod ✘</text>
+  <rect class="pd" x="260" y="70" width="160" height="56" rx="8"/><text class="t tb" x="340" y="94">fidelite</text><text class="t ts" x="340" y="112">:8080</text>
+  <rect class="cp" x="510" y="20" width="160" height="34" rx="8"/><text class="t ts" x="590" y="42">postgres :5432</text>
+  <rect class="cp" x="510" y="70" width="160" height="34" rx="8"/><text class="t ts" x="590" y="92">redis :6379</text>
+  <rect class="cp" x="510" y="120" width="160" height="34" rx="8"/><text class="t ts" x="590" y="142">DNS :53 UDP/TCP</text>
+  <path class="lng" d="M170,40 L257,85"/><path class="lng" d="M170,100 H257"/><path class="lnr" d="M170,160 L257,118"/>
+  <path class="lng" d="M420,85 L507,37"/><path class="lng" d="M420,95 H507"/><path class="lng" d="M420,110 L507,137"/>
+  <text class="t ts" x="215" y="185">ingress</text><text class="t ts" x="465" y="185">egress</text>
+</svg>
+<figcaption>Chaque flèche verte est une règle ; tout le reste est refusé.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: fidelite
+  namespace: fidelite
+spec:
+  podSelector:
+    matchLabels: { app: fidelite }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+  - from:
+    - namespaceSelector:                       # même élément : ET
+        matchLabels: { kubernetes.io/metadata.name: cloudpizza }
+      podSelector:
+        matchLabels: { app: commandes }
+    - namespaceSelector:                       # autre élément : OU
+        matchLabels: { kubernetes.io/metadata.name: ingress }
+    ports:
+    - { protocol: TCP, port: 8080 }
+  egress:
+  - to:
+    - podSelector:
+        matchExpressions:
+        - { key: app, operator: In, values: [postgres-fidelite, redis] }
+  - to:
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels: { k8s-app: kube-dns }
+    ports:
+    - { protocol: UDP, port: 53 }
+    - { protocol: TCP, port: 53 }
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<p>Pas de commande <code>create</code> : on copie un exemple de la documentation (page « Network Policies ») et on l'adapte. Les labels de namespace automatiques aident :</p>
+<pre><code class="sh">
+$ k get ns --show-labels | grep metadata.name        # kubernetes.io/metadata.name=&lt;nom&gt;
+$ k get pods -n fidelite --show-labels               # les labels à sélectionner
+$ k describe netpol fidelite -n fidelite             # relecture « en français » de la politique
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (7 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée la NetworkPolicy <code>api-entree</code> : les Pods <code>app=fidelite-api</code> n'acceptent de connexions que des Pods <code>role=frontend</code> du même namespace, sur le port TCP 8080. Les autres flux entrants vers ces Pods sont refusés ; la sortie n'est pas restreinte.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-entree
+  namespace: fidelite
+spec:
+  podSelector:
+    matchLabels: { app: fidelite-api }
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels: { role: frontend }
+    ports:
+    - { protocol: TCP, port: 8080 }
+</code></pre>
+<p>Seul <code>Ingress</code> dans <code>policyTypes</code> : la sortie reste libre.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un tiret de trop : <code>namespaceSelector</code> et <code>podSelector</code> deviennent deux sources (OU) au lieu d'une (ET).</li>
+<li><code>podSelector</code> seul dans <code>from</code> : seulement le namespace de la politique.</li>
+<li>Egress restreint sans règle DNS : plus aucun nom ne se résout.</li>
+<li><code>port</code> = le port du <strong>Pod</strong> (targetPort), pas celui du Service.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>podSelector (protégés), policyTypes, ingress.from / egress.to, ports.</li>
+<li>Même élément = ET ; éléments séparés = OU.</li>
+<li>Toujours penser au DNS en egress.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Default deny et pièges des sélecteurs : <span class="spiral">🔁 KCSA (Network Policy)</span>. Page suivante : vérifier qu'une politique fait ce qu'on croit.</p></div>
+</main>
+</body>
+</html>

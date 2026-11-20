@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les CustomResourceDefinitions · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/01-crd-and-operators/01-les-crd"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les CustomResourceDefinitions</h1>
+<p class="lead">Une CRD ajoute un <strong>nouveau type de ressource</strong> à l'API Kubernetes. Ensuite, on crée, liste et décrit ces objets avec <code>kubectl</code>, comme des Pods.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Bruno veut lancer des campagnes de points bonus (« double points le mardi »). Nora propose un fichier JSON dans un ConfigMap. Malik : « On va plus loin : un type <code>Campagne</code>, validé par l'API, que le marketing pourra créer avec <code>kubectl</code>, et que <code>fidelite</code> lira. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : déclarer un type, puis créer des objets de ce type</span>
+<ul>
+<li>La <strong>CRD</strong> (<code>apiextensions.k8s.io/v1</code>) décrit le type : groupe d'API, noms (pluriel, singulier, kind, abréviations), portée (<code>Namespaced</code> ou <code>Cluster</code>), versions et <strong>schéma</strong> de validation (OpenAPI v3).</li>
+<li>Son nom est obligatoirement <code>&lt;pluriel&gt;.&lt;groupe&gt;</code>.</li>
+<li>Une fois la CRD créée, l'API accepte des <strong>ressources personnalisées</strong> (CR) de ce kind, stockées dans etcd.</li>
+<li>Une CRD seule ne fait <strong>rien</strong> : il faut un programme (un contrôleur) qui lise ces objets et agisse. C'est le rôle d'un Operator (page suivante).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="CRD, ressource personnalisée et contrôleur">
+  <rect class="pu" x="10" y="20" width="200" height="56" rx="8"/><text class="t tb" x="110" y="43">CRD</text><text class="t ts tm" x="110" y="62">campagnes.fidelite.cloudpizza.fr</text>
+  <rect class="cp" x="250" y="20" width="180" height="56" rx="8"/><text class="t tb" x="340" y="43">API server</text><text class="t ts" x="340" y="62">nouveau type Campagne</text>
+  <rect class="pd" x="470" y="20" width="200" height="56" rx="8"/><text class="t tb" x="570" y="43">CR « mardi-double »</text><text class="t ts" x="570" y="62">kind: Campagne</text>
+  <rect class="nd" x="250" y="100" width="180" height="46" rx="8"/><text class="t ts" x="340" y="120">contrôleur (fidelite)</text><text class="t ts" x="340" y="136">lit les Campagnes et agit</text>
+  <path class="ln" d="M210,48 H247"/><path class="ln" d="M567,76 L430,110"/><path class="lnd" d="M340,100 V79"/>
+</svg>
+<figcaption>La CRD apprend un nouveau mot à l'API ; un contrôleur lui donne un sens.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: campagnes.fidelite.cloudpizza.fr        # &lt;pluriel&gt;.&lt;groupe&gt;
+spec:
+  group: fidelite.cloudpizza.fr
+  scope: Namespaced
+  names:
+    plural: campagnes
+    singular: campagne
+    kind: Campagne
+    shortNames: ["camp"]
+  versions:
+  - name: v1
+    served: true                               # disponible dans l'API
+    storage: true                              # version de stockage (une seule)
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            required: ["multiplicateur"]
+            properties:
+              jour: { type: string, enum: ["lundi","mardi","mercredi","jeudi","vendredi","samedi","dimanche"] }
+              multiplicateur: { type: integer, minimum: 2, maximum: 5 }
+---
+apiVersion: fidelite.cloudpizza.fr/v1
+kind: Campagne
+metadata:
+  name: mardi-double
+  namespace: fidelite
+spec:
+  jour: mardi
+  multiplicateur: 2
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : découvrir les extensions d'un cluster</span>
+<pre><code class="sh">
+$ k get crd                                          # toutes les CRD
+$ k api-resources --api-group=fidelite.cloudpizza.fr # les types d'un groupe
+$ k explain campagne.spec                            # le schéma (grâce à openAPIV3Schema)
+$ k get campagnes -n fidelite                        # ou : k get camp
+$ k describe campagne mardi-double -n fidelite
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Une CRD pour le kind <code>Campagne</code> (groupe <code>fidelite.cloudpizza.fr</code>, version <code>v1</code>) existe déjà. Crée la ressource <code>noel</code> dans <code>fidelite</code>, avec <code>jour: samedi</code> et <code>multiplicateur: 3</code>. Puis écris dans <code>/opt/course/9/crds.txt</code> la liste des CRD du cluster qui appartiennent à un groupe contenant <code>cloudpizza</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+apiVersion: fidelite.cloudpizza.fr/v1
+kind: Campagne
+metadata:
+  name: noel
+  namespace: fidelite
+spec:
+  jour: samedi
+  multiplicateur: 3
+</code></pre>
+<pre><code class="sh">
+$ k apply -f noel.yaml && k get campagnes -n fidelite
+$ k get crd | grep cloudpizza &gt; /opt/course/9/crds.txt
+</code></pre>
+<p>L'<code>apiVersion</code> d'une ressource personnalisée est <code>&lt;groupe&gt;/&lt;version&gt;</code>.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Écrire <code>apiVersion: v1</code> pour une ressource personnalisée : il faut <code>groupe/version</code>.</li>
+<li>Un nom de CRD qui n'est pas <code>pluriel.groupe</code> : refusé.</li>
+<li>Créer une Campagne avant la CRD : « no matches for kind Campagne ».</li>
+<li>Supprimer une CRD supprime <strong>toutes</strong> les ressources de ce type.</li>
+<li>Une seule version peut avoir <code>storage: true</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>CRD = un nouveau type dans l'API (groupe, noms, scope, versions, schéma).</li>
+<li>CR = un objet de ce type, géré avec kubectl comme les autres.</li>
+<li><code>get crd</code>, <code>api-resources --api-group</code>, <code>explain</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as déjà croisé des CRD sans le savoir : <code>Application</code> d'Argo CD, <code>ClusterPolicy</code> de Kyverno, <code>HTTPRoute</code> de la Gateway API (<span class="spiral">🔁 KCNA</span>). Page suivante : le programme qui donne vie aux ressources personnalisées, l'Operator.</p></div>
+</main>
+</body>
+</html>

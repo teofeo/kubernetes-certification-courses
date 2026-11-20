@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lire les logs des conteneurs · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/04-container-logs/01-lire-les-logs"></script>
+</head>
+<body>
+<main class="content">
+<h1>Lire les logs des conteneurs</h1>
+<p class="lead">Kubernetes garde ce que les conteneurs écrivent sur leur sortie standard et leur sortie d'erreur. <code>kubectl logs</code> les lit, pour un conteneur, un Pod, un groupe de Pods ou la vie précédente d'un conteneur.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un client dit que ses points ont disparu à 14 h 12. Nora lance <code>kubectl logs</code> sur un Pod au hasard : rien. Malik : « Il y a 4 Pods, deux conteneurs chacun, et l'un d'eux a redémarré à 14 h 15. Il faut lire tous les Pods, le bon conteneur, et la vie précédente. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : choisir quoi lire</span>
+<ul>
+<li><code>-c</code> : le conteneur (obligatoire s'il y en a plusieurs et pas de conteneur par défaut) ; <code>--all-containers</code>.</li>
+<li><code>--previous</code> (<code>-p</code>) : la vie précédente du conteneur (après un crash ou un OOMKill).</li>
+<li><code>-f</code> : suivre en direct ; <code>--tail=N</code> ; <code>--since=10m</code> ou <code>--since-time</code> ; <code>--timestamps</code>.</li>
+<li><code>-l app=fidelite</code> : plusieurs Pods à la fois (avec <code>--prefix</code> pour savoir qui parle ; <code>--max-log-requests</code> si plus de 5).</li>
+<li><code>deploy/fidelite</code> ou <code>job/x</code> : un des Pods de la ressource.</li>
+<li>Une application qui écrit dans un fichier, et non sur stdout : rien dans <code>kubectl logs</code>. Solution : écrire sur stdout, ou un sidecar qui lit le fichier.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="D'où viennent les logs">
+  <rect class="pd" x="10" y="40" width="160" height="60" rx="8"/><text class="t ts" x="90" y="64">application</text><text class="t ts" x="90" y="82">stdout / stderr</text>
+  <rect class="nd" x="210" y="40" width="180" height="60" rx="8"/><text class="t ts" x="300" y="64">runtime + kubelet</text><text class="t ts tm" x="300" y="82">/var/log/pods/…</text>
+  <rect class="cp" x="430" y="40" width="240" height="60" rx="8"/><text class="t ts" x="550" y="64">kubectl logs</text><text class="t ts" x="550" y="82">(via l'API server)</text>
+  <path class="ln" d="M170,70 H207"/><path class="ln" d="M390,70 H427"/>
+  <text class="t ts" x="300" y="130">vie actuelle + vie précédente seulement ; pour l'historique : une solution centralisée</text>
+</svg>
+<figcaption>Les logs sont sur le node : ils disparaissent avec le Pod.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k logs -l app=fidelite -n fidelite -c fidelite --since=2h --prefix --timestamps | grep "client=48211"
+[pod/fidelite-7d…-qz2rt/fidelite] 2026-11-20T13:12:04Z INFO débit 250 points client=48211 commande=99812
+$ k logs fidelite-7d…-qz2rt -n fidelite -c fidelite --previous --tail=5
+FATAL  redis: connection reset by peer while writing solde client=48211
+$ k logs job/expiration-points-28911 -n fidelite
+$ k logs -f deploy/fidelite -n fidelite -c fidelite         # suivre un des Pods
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k logs pod/x -c y --tail=50 &gt; /opt/course/25/logs.txt      # enregistrer pour une tâche
+$ k logs -l app=fidelite --all-containers --prefix --max-log-requests=10 -n fidelite
+$ k get pod x -o jsonpath='{.spec.containers[*].name}'        # noms des conteneurs
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Pod <code>calcul-bonus</code> a redémarré plusieurs fois. Écris dans <code>/opt/course/25/crash.txt</code> les 20 dernières lignes de logs du conteneur <code>calcul</code> <strong>avant</strong> son dernier redémarrage.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k logs calcul-bonus -c calcul -n fidelite --previous --tail=20 &gt; /opt/course/25/crash.txt
+$ wc -l /opt/course/25/crash.txt
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Oublier <code>--previous</code> : on lit la nouvelle vie, qui ne contient pas l'erreur.</li>
+<li><code>deploy/x</code> ne lit qu'un seul Pod.</li>
+<li>Un Pod supprimé (ou un node perdu) emporte ses logs.</li>
+<li>Un init container : <code>-c &lt;nom&gt;</code> aussi.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>-c</code>, <code>--all-containers</code>, <code>--previous</code>, <code>-f</code>, <code>--tail</code>, <code>--since</code>, <code>--timestamps</code>.</li>
+<li><code>-l</code> + <code>--prefix</code> pour plusieurs Pods.</li>
+<li>Seulement stdout/stderr, et seulement la vie actuelle et la précédente.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le sidecar qui relit un fichier de logs : 1.3. Dernier sous-domaine : déboguer avec méthode.</p></div>
+</main>
+</body>
+</html>

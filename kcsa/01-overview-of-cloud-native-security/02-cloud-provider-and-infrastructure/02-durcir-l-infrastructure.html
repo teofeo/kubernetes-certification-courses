@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Durcir l'infrastructure sous le cluster · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/02-cloud-provider-and-infrastructure/02-durcir-l-infrastructure"></script>
+</head>
+<body>
+<main class="content">
+<h1>Durcir l'infrastructure sous le cluster</h1>
+<p class="lead">Les nodes, le réseau qui les relie, les comptes cloud et l'accès au control plane : si cette fondation est fragile, tout ce qui est construit dessus l'est aussi.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pendant l'incident, l'attaquant a fait un simple <code>curl http://169.254.169.254/</code> depuis le Pod compromis. Réponse : les identifiants temporaires du <strong>rôle cloud du node</strong>, qui avait le droit de lire tous les buckets de stockage de CloudPizza.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : réduire la surface et les droits de l'infrastructure</span>
+<p>Quatre chantiers : <strong>accès au control plane</strong>, <strong>identités cloud</strong>, <strong>nodes</strong> et <strong>réseau</strong>. Pour chacun : exposer le moins possible, donner le moins de droits possible, garder à jour.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Points d'attention de l'infrastructure sous le cluster">
+  <rect class="gr" x="10" y="20" width="100" height="50" rx="10"/><text class="t tb" x="60" y="50">Internet</text>
+  <rect class="cp" x="160" y="15" width="170" height="60" rx="10"/><text class="t tb" x="245" y="40">API server</text><text class="t ts" x="245" y="58">endpoint privé / IP autorisées</text>
+  <path class="lnr" d="M110,45 H156"/><text class="t ts tr" x="133" y="36">⛔</text>
+  <rect class="zone" x="140" y="95" width="530" height="140" rx="12"/><text class="ts" x="152" y="113">réseau privé (VPC), pare-feu entre sous-réseaux</text>
+  <rect class="nd" x="160" y="125" width="170" height="90" rx="10"/><text class="t tb" x="245" y="148">node</text><text class="t ts" x="245" y="168">OS minimal, à jour</text><text class="t ts" x="245" y="184">SSH restreint</text><text class="t ts" x="245" y="200">disque chiffré</text>
+  <rect class="pd" x="360" y="135" width="120" height="50" rx="8"/><text class="t ts" x="420" y="157">Pod compromis</text><text class="t ts" x="420" y="173">curl 169.254…</text>
+  <rect class="rd" x="520" y="125" width="140" height="70" rx="10"/><text class="t tb" x="590" y="150">métadonnées</text><text class="t ts" x="590" y="168">identifiants IAM</text><text class="t ts" x="590" y="184">du node</text>
+  <path class="lnr" d="M480,160 H516"/>
+  <text class="t ts tg" x="500" y="228">bloquer : NetworkPolicy egress, IMDSv2, identité par Pod</text>
+</svg>
+<figcaption>Endpoint de l'API protégé, nodes durcis, réseau segmenté, et l'endpoint de métadonnées hors de portée des Pods.</figcaption>
+</figure>
+
+<h2>Les quatre chantiers</h2>
+<div class="table-wrap"><table>
+<tr><th>Chantier</th><th>Risque</th><th>Protection</th></tr>
+<tr><td><strong>Accès au control plane</strong></td><td>API server joignable par tout Internet</td><td>Endpoint privé, liste d'IP autorisées, VPN ou bastion ; jamais d'accès anonyme</td></tr>
+<tr><td><strong>Identités cloud (IAM)</strong></td><td>Rôle des nodes trop puissant, partagé par tous les Pods</td><td>Rôle de node minimal ; identité cloud <strong>par workload</strong> (IRSA sur AWS, Workload Identity sur GCP/Azure)</td></tr>
+<tr><td><strong>Endpoint de métadonnées</strong></td><td>Un Pod lit les identifiants du node via <code>169.254.169.254</code></td><td>Bloquer l'accès depuis les Pods (NetworkPolicy egress), IMDSv2 avec limite de saut sur AWS</td></tr>
+<tr><td><strong>Nodes</strong></td><td>OS complet et vieux, SSH ouvert, disques en clair</td><td>OS minimal dédié aux conteneurs, mises à jour, SSH restreint ou désactivé, chiffrement des disques, benchmark CIS</td></tr>
+<tr><td><strong>Réseau</strong></td><td>Ports du kubelet et d'etcd joignables de partout</td><td>Sous-réseaux privés, pare-feu (security groups) n'ouvrant que les ports nécessaires</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : couper l'accès aux métadonnées</h2>
+<pre><code class="yaml">
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: bloquer-metadata
+  namespace: cloudpizza
+spec:
+  podSelector: {}              # tous les Pods du namespace
+  policyTypes: ["Egress"]
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0          # toutes les destinations…
+        except:
+        - 169.254.169.254/32     # …sauf l'endpoint de métadonnées du cloud
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>L'adresse <strong>169.254.169.254</strong> (endpoint de métadonnées) est un classique des questions : l'atteindre depuis un Pod peut donner les identifiants cloud du node.</li>
+<li>Un rôle IAM attaché au <strong>node</strong> est partagé par <strong>tous</strong> les Pods de ce node : préférer une identité par workload.</li>
+<li>Exposer l'API server sur Internet n'est pas une faille en soi (l'authentification reste là), mais c'est une <strong>surface d'attaque</strong> inutile.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Control plane : endpoint privé ou filtré.</li>
+<li>IAM : rôle de node minimal, identité cloud par workload.</li>
+<li>Métadonnées : inaccessibles aux Pods.</li>
+<li>Nodes : OS minimal, à jour, SSH restreint, disques chiffrés ; réseau segmenté.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>On retrouvera l'endpoint de métadonnées dans <em>Attacker on the Network</em> (4.5) et le filtrage egress dans <span class="spiral">🔁 NetworkPolicy</span> (3.8). Le benchmark CIS des nodes revient en 1.3 et en D6.</p></div>
+</main>
+</body>
+</html>

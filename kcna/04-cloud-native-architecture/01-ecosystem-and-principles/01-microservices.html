@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les microservices · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/01-ecosystem-and-principles/01-microservices"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les microservices</h1>
+<p class="lead">Découper une grosse application en petits services indépendants. C'est puissant, mais ce n'est pas gratuit : on échange de la complexité de code contre de la complexité de système.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Retour en arrière : au début, CloudPizza avait <strong>une seule application</strong> qui faisait tout. Le soir de la finale, une fuite mémoire dans la partie « suivi des livreurs » a fait tomber… le paiement. Et pour corriger une virgule sur la page d'accueil, il fallait redéployer tout le logiciel.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>Un <strong>monolithe</strong> est une seule application, déployée d'un bloc, qui contient toutes les fonctions.</li>
+<li>Une architecture en <strong>microservices</strong> découpe l'application en <strong>petits services autonomes</strong>, chacun centré sur une <strong>fonction métier</strong> (commandes, paiement, livraison…), avec ses propres données. Ils communiquent par le réseau, via des <strong>API</strong> (REST, gRPC) ou des <strong>messages</strong> (files, événements).</li>
+</ul>
+<p>Chaque service peut être <strong>développé</strong>, <strong>déployé</strong> et <strong>mis à l'échelle</strong> indépendamment, par une petite équipe, dans le langage de son choix.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Monolithe et microservices">
+  <text class="t tb" x="150" y="22">Monolithe</text>
+  <rect class="pd" x="40" y="40" width="220" height="160" rx="12"/>
+  <text class="t" x="150" y="80">front · commandes</text><text class="t" x="150" y="110">paiement · cuisine</text><text class="t" x="150" y="140">livraison</text>
+  <text class="t ts" x="150" y="175">un seul déploiement, une seule base</text>
+  <text class="t tb" x="500" y="22">Microservices</text>
+  <rect class="pd" x="340" y="40" width="90" height="40" rx="8"/><text class="t ts" x="385" y="65">front</text>
+  <rect class="pd" x="455" y="40" width="100" height="40" rx="8"/><text class="t ts" x="505" y="65">commandes</text>
+  <rect class="pd" x="580" y="40" width="90" height="40" rx="8"/><text class="t ts" x="625" y="65">paiement</text>
+  <rect class="pd" x="390" y="120" width="90" height="40" rx="8"/><text class="t ts" x="435" y="145">cuisine</text>
+  <rect class="pd" x="520" y="120" width="100" height="40" rx="8"/><text class="t ts" x="570" y="145">livraison</text>
+  <path class="ln2" d="M430,60 H451"/><path class="ln2" d="M555,60 H576"/><path class="ln2" d="M490,80 L445,116"/><path class="ln2" d="M520,80 L565,116"/>
+  <text class="t ts" x="505" y="190">chacun son équipe, ses données, son rythme</text>
+</svg>
+<figcaption>Le monolithe n'est pas « mauvais » : c'est souvent le meilleur point de départ. On découpe quand le besoin apparaît.</figcaption>
+</figure>
+
+<h2>Avantages et contreparties</h2>
+<div class="table-wrap"><table>
+<tr><th>✅ Avantages</th><th>⚠️ Contreparties</th></tr>
+<tr><td>Déploiements indépendants et fréquents</td><td>Système distribué : le réseau peut échouer, être lent</td></tr>
+<tr><td>Mise à l'échelle ciblée (seulement <code>commandes</code> à la mi-temps)</td><td>Observabilité indispensable (logs, métriques, traces)</td></tr>
+<tr><td>Isolation des pannes : <code>livraison</code> plante, le paiement continue</td><td>Cohérence des données plus difficile (chaque service a sa base)</td></tr>
+<tr><td>Équipes autonomes, technologies adaptées</td><td>Plus de choses à exploiter : CI/CD, orchestration et sécurité deviennent obligatoires</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : synchrone ou asynchrone</h2>
+<pre><code class="txt">
+Synchrone (REST / gRPC) : commandes ──appel──▶ paiement   (attend la réponse)
+   + simple à comprendre   − si paiement est lent, commandes est lent
+
+Asynchrone (messages)   : commandes ──événement « CommandeValidée »──▶ [file] ──▶ cuisine, livraison
+   + découplage, absorbe les pics   − plus difficile à suivre et à déboguer
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Les microservices ne sont pas obligatoires</strong> pour faire du cloud native, ni pour utiliser Kubernetes.</li>
+<li>Des services qui partagent la <strong>même base de données</strong> et doivent être déployés ensemble forment un « monolithe distribué » : les inconvénients des deux mondes.</li>
+<li>Plus il y a de services, plus le réseau, la sécurité (mTLS) et l'observabilité deviennent critiques.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Microservices = petits services autonomes, centrés métier, communiquant par API ou messages.</li>
+<li>Gains : déploiement, mise à l'échelle et équipes indépendants, isolation des pannes.</li>
+<li>Coûts : complexité distribuée, observabilité, cohérence des données, outillage.</li>
+<li>Communication synchrone (REST, gRPC) ou asynchrone (événements, files).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Kubernetes est taillé pour ce modèle : un Deployment et un Service par microservice, le DNS pour se trouver, le HPA pour s'adapter, le service mesh pour sécuriser. Mais comment écrire chaque service pour qu'il soit un « bon citoyen » du cloud ? La méthode <strong>12-factor</strong> répond à cette question.</p></div>
+</main>
+</body>
+</html>

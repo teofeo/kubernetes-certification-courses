@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les 4C du cloud native · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/03-security/01-les-4c"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les 4C du cloud native</h1>
+<p class="lead">La sécurité, c'est comme les poupées russes : chaque couche protège celle qui est à l'intérieur. Si une couche cède, la suivante doit tenir.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un concurrent a été piraté : une faille dans son site web a permis d'entrer dans un conteneur, puis dans le cluster, puis dans son compte cloud. Sofia réunit l'équipe : « Par où commencer pour que ça ne nous arrive pas ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>La documentation Kubernetes propose un modèle en <strong>quatre couches</strong>, les <strong>4C</strong>, de la plus extérieure à la plus intérieure :</p>
+<ol>
+<li><strong>Cloud</strong> (ou centre de données) : l'infrastructure. Comptes cloud, réseau, accès aux machines, chiffrement des disques.</li>
+<li><strong>Cluster</strong> : Kubernetes lui-même. Accès à l'API, RBAC, chiffrement des Secrets, NetworkPolicies, Pod Security.</li>
+<li><strong>Container</strong> : les images et leur exécution. Images minimales et scannées, utilisateur non-root, runtime sandboxé.</li>
+<li><strong>Code</strong> : l'application. Dépendances à jour, TLS, gestion des entrées utilisateur, pas de secret dans le code.</li>
+</ol>
+<p>Chaque couche <strong>dépend</strong> de la sécurité des couches extérieures : un code parfait ne sert à rien si n'importe qui peut prendre le contrôle du cluster. C'est la <strong>défense en profondeur</strong>.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 290" role="img" aria-label="Les 4C de la sécurité cloud native">
+  <rect class="cp" x="20" y="10" width="640" height="270" rx="18"/><text class="tb tc" x="40" y="36">☁️ Cloud</text><text class="ts" x="140" y="36">IAM, réseau, accès aux machines</text>
+  <rect class="nd" x="70" y="52" width="540" height="214" rx="16"/><text class="tb tg" x="90" y="78">☸ Cluster</text><text class="ts" x="180" y="78">API server, RBAC, Secrets, NetworkPolicies</text>
+  <rect class="pd" x="120" y="94" width="440" height="158" rx="14"/><text class="tb to" x="140" y="120">📦 Container</text><text class="ts" x="250" y="120">images scannées, non-root, limites</text>
+  <rect class="pu" x="170" y="136" width="340" height="102" rx="12"/><text class="t tb tp" x="340" y="170">💻 Code</text><text class="t ts" x="340" y="194">dépendances, TLS, validation des entrées</text><text class="t ts" x="340" y="212">pas de secrets en dur</text>
+</svg>
+<figcaption>Une couche ne peut pas compenser la faiblesse d'une couche qui l'entoure.</figcaption>
+</figure>
+
+<h2>🔍 Concrètement, chez CloudPizza</h2>
+<div class="table-wrap"><table>
+<tr><th>Couche</th><th>Mesures décidées par l'équipe</th></tr>
+<tr><td>Cloud</td><td>Authentification forte sur le compte cloud, API server non exposé publiquement, disques chiffrés.</td></tr>
+<tr><td>Cluster</td><td>RBAC au moindre privilège, chiffrement des Secrets dans etcd, NetworkPolicies, Pod Security « restricted », audit activé.</td></tr>
+<tr><td>Container</td><td>Images minimales, scannées et signées, exécution en non-root, système de fichiers en lecture seule.</td></tr>
+<tr><td>Code</td><td>Dépendances mises à jour, secrets lus depuis l'environnement, HTTPS partout, entrées validées.</td></tr>
+</table></div>
+
+<h2>La responsabilité partagée</h2>
+<p>Avec un cluster <strong>managé</strong> (EKS, GKE, AKS…), le fournisseur sécurise le control plane et l'infrastructure physique. L'équipe reste responsable de <strong>tout le reste</strong> : configuration du cluster, RBAC, images, code. C'est le <strong>modèle de responsabilité partagée</strong>.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>L'ordre des 4C, de l'extérieur vers l'intérieur : <strong>Cloud → Cluster → Container → Code</strong>.</li>
+<li>Un cluster managé <strong>ne sécurise pas tout</strong> à ta place.</li>
+<li>La sécurité n'est pas un produit qu'on installe : c'est un ensemble de mesures, sur chaque couche.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Les 4C : <strong>Cloud, Cluster, Container, Code</strong>.</li>
+<li>Chaque couche s'appuie sur la sécurité des couches extérieures : <strong>défense en profondeur</strong>.</li>
+<li>Avec un service managé, la responsabilité est <strong>partagée</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ce sous-domaine se concentre sur la couche <strong>Cluster</strong>. On commence par la porte d'entrée : comment l'API server décide-t-il qui a le droit de faire quoi ? <span class="spiral">🔁 On y revient</span> en profondeur en <strong>KCSA</strong>, qui est entièrement consacrée à ces 4 couches.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Régler ses probes · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/02-probes/02-regler-ses-probes"></script>
+</head>
+<body>
+<main class="content">
+<h1>Régler ses probes</h1>
+<p class="lead">Cinq réglages décident du rythme et de la tolérance d'une probe. Bien réglés, ils détectent vite les vraies pannes sans tuer une application simplement lente.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Chaque soir à 19 h, <code>fidelite</code> redémarre deux ou trois fois. Les logs ne montrent aucune erreur. Malik regarde l'événement : « Liveness probe failed: context deadline exceeded ». Sous la charge, <code>/vivant</code> met 1,5 seconde à répondre… et le délai par défaut est d'une seconde.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les cinq réglages</span>
+<ul>
+<li><code>initialDelaySeconds</code> (0) : attente avant la première probe.</li>
+<li><code>periodSeconds</code> (10) : intervalle entre deux probes.</li>
+<li><code>timeoutSeconds</code> (1) : délai de réponse avant de compter un échec.</li>
+<li><code>failureThreshold</code> (3) : échecs consécutifs avant d'agir.</li>
+<li><code>successThreshold</code> (1) : succès consécutifs pour revenir à « OK » (doit valoir 1 pour liveness et startup).</li>
+<li>Temps avant réaction ≈ <code>failureThreshold × periodSeconds</code>. Pour une startupProbe, c'est le temps maximal accordé au démarrage.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 130" role="img" aria-label="Échecs consécutifs avant redémarrage">
+  <line x1="20" y1="70" x2="660" y2="70" style="stroke:var(--d-line);stroke-width:1.5"/>
+  <circle cx="80" cy="70" r="9" class="nd"/><circle cx="200" cy="70" r="9" class="rd"/><circle cx="320" cy="70" r="9" class="rd"/><circle cx="440" cy="70" r="9" class="rd"/>
+  <text class="t ts" x="80" y="100">OK</text><text class="t ts" x="200" y="100">échec 1</text><text class="t ts" x="320" y="100">échec 2</text><text class="t ts" x="440" y="100">échec 3</text>
+  <rect class="rd" x="500" y="50" width="160" height="40" rx="8"/><text class="t ts" x="580" y="75">redémarrage</text>
+  <path class="ln" d="M450,70 H497"/>
+  <text class="t ts" x="260" y="35">periodSeconds = 10 · failureThreshold = 3 → ~30 s</text>
+</svg>
+<figcaption>Un seul échec ne suffit pas : il en faut <code>failureThreshold</code> à la suite.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k describe pod fidelite-7d… -n fidelite | tail -4
+  Warning  Unhealthy  3m (x9 over 2h)  kubelet  Liveness probe failed: Get "http://10.244.1.15:8080/vivant":
+           context deadline exceeded (Client.Timeout exceeded while awaiting headers)
+  Normal   Killing    3m (x3 over 2h)  kubelet  Container fidelite failed liveness probe, will be restarted
+</code></pre>
+<pre><code class="yaml">
+livenessProbe:
+  httpGet: { path: /vivant, port: http }
+  periodSeconds: 10
+  timeoutSeconds: 3            # était 1 par défaut
+  failureThreshold: 3
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k patch deploy fidelite -n fidelite --type=json \
+    -p '[{"op":"add","path":"/spec/template/spec/containers/0/livenessProbe/timeoutSeconds","value":3}]'
+$ k get pod -l app=fidelite -n fidelite -o jsonpath='{.items[*].status.containerStatuses[*].restartCount}'
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Pod <code>import-historique</code> met jusqu'à 3 minutes à démarrer et redémarre en boucle à cause de sa liveness (<code>httpGet /vivant:8080</code>). Ajoute une startupProbe sur le même point de contrôle, toutes les 10 secondes, qui lui laisse 3 minutes. Le Pod n'appartient à aucun contrôleur.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k get pod import-historique -n fidelite -o yaml &gt; p.yaml
+</code></pre>
+<pre><code class="yaml">
+    startupProbe:
+      httpGet: { path: /vivant, port: 8080 }
+      periodSeconds: 10
+      failureThreshold: 18        # 18 × 10 s = 180 s
+</code></pre>
+<pre><code class="sh">
+$ k replace --force -f p.yaml
+$ k get pod import-historique -n fidelite -w     # RESTARTS reste à 0
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>successThreshold</code> différent de 1 sur une liveness ou une startup : refusé.</li>
+<li>Augmenter énormément <code>initialDelaySeconds</code> de la liveness au lieu d'ajouter une startupProbe : les vraies pannes du démarrage sont détectées très tard.</li>
+<li>Oublier que <code>timeoutSeconds</code> vaut 1 seconde par défaut.</li>
+<li>Les probes d'un Pod nu ne se modifient pas en place : il faut le recréer.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>initialDelaySeconds, periodSeconds (10), timeoutSeconds (1), failureThreshold (3), successThreshold (1).</li>
+<li>Délai de réaction ≈ failureThreshold × periodSeconds.</li>
+<li>Démarrage lent → startupProbe.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les événements <code>Unhealthy</code> se lisent avec les outils de la page suivante : surveiller au clavier.</p></div>
+</main>
+</body>
+</html>

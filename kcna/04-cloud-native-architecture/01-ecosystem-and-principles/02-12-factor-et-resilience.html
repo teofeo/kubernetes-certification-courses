@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>12-factor et résilience · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/01-ecosystem-and-principles/02-12-factor-et-resilience"></script>
+</head>
+<body>
+<main class="content">
+<h1>12-factor et résilience</h1>
+<p class="lead">Une application cloud native se conçoit pour un monde où les serveurs tombent, les Pods sont remplacés et la charge varie. Elle ne lutte pas contre ces pannes, elle les accepte.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le service <code>livraison</code> a été écrit « à l'ancienne » : il garde les sessions des livreurs en mémoire, écrit ses logs dans <code>/var/log/livraison.log</code>, lit sa configuration dans un fichier copié dans l'image, et met 3 minutes à démarrer. Sur Kubernetes, c'est une catastrophe : chaque redémarrage déconnecte les livreurs, et le HPA est inutile.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : ce qu'est le « cloud native »</span>
+<p>Selon la CNCF, les technologies <strong>cloud native</strong> permettent de construire et d'exécuter des applications <strong>scalables</strong> dans des environnements <strong>dynamiques</strong> (clouds publics, privés, hybrides). Conteneurs, service meshes, microservices, infrastructure immuable et API déclaratives en sont des exemples. Le résultat recherché : des systèmes <strong>résilients</strong>, <strong>gérables</strong> et <strong>observables</strong>, qui permettent, grâce à une <strong>automatisation</strong> robuste, des changements fréquents et prévisibles, avec peu d'effort.</p>
+</div>
+
+<h2>La méthode des 12 facteurs (12-factor app)</h2>
+<div class="table-wrap"><table>
+<tr><th>#</th><th>Facteur</th><th>En une phrase</th><th>Chez CloudPizza</th></tr>
+<tr><td>1</td><td>Codebase</td><td>Un dépôt de code par application, plusieurs déploiements</td><td>Un dépôt Git par service</td></tr>
+<tr><td>2</td><td>Dépendances</td><td>Déclarées explicitement et isolées</td><td><code>requirements.txt</code> + image</td></tr>
+<tr><td>3</td><td><strong>Configuration</strong></td><td>Dans l'<strong>environnement</strong>, jamais dans le code</td><td>ConfigMaps, Secrets</td></tr>
+<tr><td>4</td><td>Services externes</td><td>Bases, files… sont des ressources attachées, interchangeables par configuration</td><td><code>DATABASE_URL</code></td></tr>
+<tr><td>5</td><td>Build, release, run</td><td>Trois étapes strictement séparées</td><td>CI → image + config → Pods</td></tr>
+<tr><td>6</td><td><strong>Processus sans état</strong></td><td>Aucun état durable en mémoire ou sur disque local</td><td>Sessions dans redis</td></tr>
+<tr><td>7</td><td>Port binding</td><td>L'application expose elle-même son service sur un port</td><td><code>containerPort: 8080</code></td></tr>
+<tr><td>8</td><td>Concurrence</td><td>Monter en charge en ajoutant des processus</td><td>Répliques, HPA</td></tr>
+<tr><td>9</td><td><strong>Jetable</strong></td><td>Démarrage rapide, arrêt propre</td><td>Gestion de SIGTERM</td></tr>
+<tr><td>10</td><td>Parité dev/prod</td><td>Environnements aussi proches que possible</td><td>Même image partout</td></tr>
+<tr><td>11</td><td><strong>Logs</strong></td><td>Un flux d'événements sur <strong>stdout</strong></td><td>Collectés par un agent</td></tr>
+<tr><td>12</td><td>Processus d'admin</td><td>Tâches ponctuelles dans le même environnement</td><td>Jobs de migration</td></tr>
+</table></div>
+
+<h2>La résilience</h2>
+<p>Un système résilient <strong>continue de rendre service</strong> malgré les pannes. Les outils :</p>
+<ul>
+<li><strong>Redondance</strong> : plusieurs répliques, réparties sur plusieurs nodes et zones.</li>
+<li><strong>Sondes de santé</strong> : liveness et readiness pour détecter et isoler les instances malades.</li>
+<li><strong>Arrêt propre</strong> (<em>graceful shutdown</em>) : à la réception de SIGTERM, finir les requêtes en cours avant de s'arrêter.</li>
+<li><strong>Délais, nouvelles tentatives, coupe-circuit</strong> : ne pas attendre indéfiniment un service malade, ni l'achever en le bombardant.</li>
+<li><strong>Dégradation gracieuse</strong> : si <code>livraison</code> est en panne, on prend quand même la commande, sans le suivi en temps réel.</li>
+<li><strong>Chaos engineering</strong> : provoquer volontairement des pannes pour vérifier que le système tient (projets CNCF : <strong>Chaos Mesh</strong>, <strong>LitmusChaos</strong>).</li>
+</ul>
+
+<h2>🔍 L'exemple concret : un arrêt propre</h2>
+<pre><code class="yaml">
+spec:
+  terminationGracePeriodSeconds: 30     # Kubernetes envoie SIGTERM, attend 30 s, puis SIGKILL
+  containers:
+  - name: api
+    image: registry.cloudpizza.fr/livraison:2.0
+    lifecycle:
+      preStop:
+        exec:
+          command: ["sleep", "5"]       # laisser le temps au Pod d'être retiré des endpoints
+</code></pre>
+
+<h2>Des « animaux de compagnie » au « bétail »</h2>
+<p>Avant, chaque serveur était un <strong>animal de compagnie</strong> (<em>pet</em>) : unique, soigné à la main, irremplaçable. En cloud native, les instances sont du <strong>bétail</strong> (<em>cattle</em>) : identiques, numérotées, remplaçables. C'est l'<strong>infrastructure immuable</strong> : on ne modifie pas un serveur ou un conteneur en place, on le <strong>remplace</strong> par une nouvelle version.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>« Sans état » ne veut pas dire « sans données »</strong> : les données vivent dans des services dédiés (base, cache, stockage objet), pas dans le processus.</li>
+<li>Kubernetes envoie <strong>SIGTERM</strong> avant <strong>SIGKILL</strong> : une application qui ignore SIGTERM perd des requêtes à chaque déploiement.</li>
+<li>Les nouvelles tentatives sans délai ni limite peuvent <strong>aggraver</strong> une panne (effet avalanche).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Cloud native = systèmes <strong>résilients, gérables, observables</strong>, grâce à l'<strong>automatisation</strong>.</li>
+<li>12-factor : configuration dans l'environnement, processus sans état, jetables, logs sur stdout…</li>
+<li>Résilience : redondance, sondes, arrêt propre, timeouts et retries, dégradation gracieuse, chaos engineering.</li>
+<li>Infrastructure <strong>immuable</strong> : on remplace au lieu de modifier (« cattle, not pets »).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Presque chaque facteur a déjà été vu : ConfigMaps <span class="spiral">🔁 Core Concepts</span>, logs sur stdout <span class="spiral">🔁 Troubleshooting</span>, HPA <span class="spiral">🔁 Scheduling</span>, Jobs, sondes… Et si l'on poussait la logique « jetable » jusqu'au bout, avec des services qui n'existent que lorsqu'on les appelle ? C'est le <strong>serverless</strong>.</p></div>
+</main>
+</body>
+</html>

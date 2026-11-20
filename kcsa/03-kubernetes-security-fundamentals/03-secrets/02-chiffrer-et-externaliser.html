@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chiffrer et externaliser les Secrets · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/03-secrets/02-chiffrer-et-externaliser"></script>
+</head>
+<body>
+<main class="content">
+<h1>Chiffrer et externaliser les Secrets</h1>
+<p class="lead">Deux améliorations : chiffrer les Secrets <strong>au repos dans etcd</strong>, et/ou garder les vrais secrets dans un <strong>gestionnaire externe</strong> (Vault, coffre du cloud) que Kubernetes vient consulter.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade a trouvé une sauvegarde d'etcd sur un partage réseau ouvert à tous. Inès : « Avec ce fichier, n'importe qui lit tous nos mots de passe, sans même toucher au cluster. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux étages</span>
+<ol>
+<li><strong>Chiffrement au repos</strong> (<em>encryption at rest</em>) : l'API server chiffre les Secrets avant de les écrire dans etcd, selon un fichier <strong>EncryptionConfiguration</strong> (option <code>--encryption-provider-config</code>). Le meilleur fournisseur est <strong>KMS</strong> : la clé de chiffrement est gardée par un service externe (KMS cloud, HSM), pas sur le disque du control plane.</li>
+<li><strong>Gestionnaire externe</strong> : les secrets vivent dans HashiCorp Vault, AWS Secrets Manager, Azure Key Vault… et arrivent dans le cluster via l'<strong>External Secrets Operator</strong> ou le <strong>Secrets Store CSI Driver</strong>. On gagne la rotation, l'audit et une source unique.</li>
+</ol>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Chiffrement avec KMS et synchronisation depuis un gestionnaire externe">
+  <rect class="cp" x="200" y="20" width="150" height="60" rx="10"/><text class="t tb" x="275" y="46">API server</text><text class="t ts" x="275" y="64">chiffre (DEK)</text>
+  <rect class="pu" x="10" y="20" width="140" height="60" rx="10"/><text class="t tb" x="80" y="46">KMS externe</text><text class="t ts" x="80" y="64">garde la clé (KEK)</text>
+  <rect class="nd" x="420" y="20" width="140" height="60" rx="10"/><text class="t tb" x="490" y="46">etcd</text><text class="t ts" x="490" y="64">k8s:enc:kms:v2:…</text>
+  <path class="ln" d="M200,50 H154"/><path class="ln" d="M350,50 H416"/>
+  <rect class="gr" x="10" y="130" width="160" height="60" rx="10"/><text class="t tb" x="90" y="156">Vault / coffre cloud</text><text class="t ts" x="90" y="174">source de vérité</text>
+  <rect class="b" x="230" y="130" width="170" height="60" rx="10"/><text class="t tb" x="315" y="156">External Secrets</text><text class="t ts" x="315" y="174">ou Secrets Store CSI</text>
+  <rect class="pd" x="470" y="130" width="200" height="60" rx="10"/><text class="t tb" x="570" y="156">Pod</text><text class="t ts" x="570" y="174">Secret synchronisé / volume</text>
+  <path class="ln" d="M170,160 H226"/><path class="ln" d="M400,160 H466"/>
+</svg>
+<figcaption>En haut : chiffrer ce qui est dans etcd. En bas : ne garder dans le cluster qu'une copie gérée par un coffre.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : EncryptionConfiguration</h2>
+<pre><code class="yaml">
+apiVersion: apiserver.config.k8s.io/v1
+kind: EncryptionConfiguration
+resources:
+- resources: ["secrets"]          # (on peut ajouter configmaps, etc.)
+  providers:
+  - kms:                          # 1er fournisseur = celui qui CHIFFRE les nouvelles écritures
+      apiVersion: v2
+      name: kms-cloudpizza
+      endpoint: unix:///var/run/kms-plugin/socket.sock
+  - aescbc:                       # fournisseurs suivants : seulement pour LIRE d'anciennes données
+      keys:
+      - name: ancienne-cle
+        secret: c2VjcmV0IGlzIHNlY3VyZQ==
+  - identity: {}                  # identity = aucun chiffrement (lecture des données encore en clair)
+</code></pre>
+<pre><code class="sh">
+# après activation, les Secrets existants restent en clair : on les réécrit tous
+$ kubectl get secrets -A -o json | kubectl replace -f -
+</code></pre>
+
+<h2>Les fournisseurs</h2>
+<div class="table-wrap"><table>
+<tr><th>Fournisseur</th><th>Chiffre ?</th><th>Où est la clé ?</th></tr>
+<tr><td><code>identity</code></td><td>Non</td><td>—</td></tr>
+<tr><td><code>aescbc</code>, <code>aesgcm</code>, <code>secretbox</code></td><td>Oui</td><td>Dans le fichier de configuration, sur le control plane</td></tr>
+<tr><td><code>kms</code> (v2)</td><td>Oui (chiffrement d'enveloppe)</td><td>Dans un KMS externe : <strong>recommandé</strong></td></tr>
+</table></div>
+
+<h2>Et dans Git ?</h2>
+<p>Pour le GitOps, on ne commite jamais un Secret en clair. Options : <strong>Sealed Secrets</strong> (chiffré pour une clé du cluster), <strong>SOPS</strong> (fichiers chiffrés), ou External Secrets (on ne commite qu'une <em>référence</em> au coffre).</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>C'est le <strong>premier</strong> fournisseur de la liste qui chiffre. Mettre <code>identity</code> en premier = pas de chiffrement.</li>
+<li>Activer le chiffrement ne chiffre <strong>pas</strong> les Secrets déjà stockés : il faut les réécrire.</li>
+<li>Avec <code>aescbc</code>, la clé est sur le même disque que la config : un attaquant root sur le control plane l'obtient. KMS évite cela.</li>
+<li>Le chiffrement au repos ne protège <strong>pas</strong> contre un utilisateur qui a le droit RBAC de lire le Secret : l'API le déchiffre pour lui.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>EncryptionConfiguration</code> + <code>--encryption-provider-config</code> ; le 1er fournisseur chiffre.</li>
+<li><strong>KMS v2</strong> = clé hors du cluster (recommandé).</li>
+<li>Gestionnaires externes : Vault, coffres cloud, via External Secrets Operator ou Secrets Store CSI Driver.</li>
+<li>Dans Git : Sealed Secrets, SOPS, ou seulement des références.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>On protégera etcd lui-même en <strong>2.8</strong> (TLS, accès, sauvegardes). Les fuites de Secrets reviennent dans <span class="spiral">🔁 Access to Sensitive Data</span> (4.6).</p></div>
+</main>
+</body>
+</html>

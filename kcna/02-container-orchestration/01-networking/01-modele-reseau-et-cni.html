@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le modèle réseau et le CNI · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/01-networking/01-modele-reseau-et-cni"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le modèle réseau et le CNI</h1>
+<p class="lead">Kubernetes impose des règles simples au réseau : chaque Pod a son adresse IP, et tout le monde peut parler à tout le monde. C'est un plugin, le CNI, qui fait le travail.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le Pod <code>front</code> tourne sur le node w1, le Pod <code>commandes</code> sur w2. Malik s'étonne : « Comment <code>front</code> fait-il pour joindre <code>commandes</code> sur une autre machine ? Je n'ai configuré aucune route, aucun port ! »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les règles du modèle réseau</span>
+<ol>
+<li><strong>Chaque Pod a sa propre adresse IP</strong>, unique dans le cluster. Les conteneurs d'un Pod la partagent.</li>
+<li><strong>Tous les Pods peuvent communiquer avec tous les Pods</strong>, sur n'importe quel node, <strong>sans NAT</strong> (sans traduction d'adresse) : l'IP qu'un Pod voit pour un autre est sa vraie IP.</li>
+<li>Les agents d'un node (le kubelet, par exemple) peuvent joindre tous les Pods de ce node.</li>
+</ol>
+<p>On parle d'un <strong>réseau « plat »</strong>. Kubernetes définit ces règles, mais <strong>ne les implémente pas lui-même</strong> : il délègue à un <strong>plugin CNI</strong> (<em>Container Network Interface</em>).</p>
+</div>
+
+<h2>🗺️ Le schéma : un réseau plat</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 240" role="img" aria-label="Réseau de Pods sur deux nodes">
+  <path class="zone" d="M15,20 H325 V170 H15 Z"/><text class="tb tg" x="28" y="42">node w1 · 10.0.0.11</text>
+  <rect class="pd" x="35" y="60" width="130" height="56" rx="8"/><text class="t tb" x="100" y="84">front</text><text class="t ts tm" x="100" y="102">10.244.1.5</text>
+  <rect class="pd" x="180" y="60" width="130" height="56" rx="8"/><text class="t tb" x="245" y="84">cuisine</text><text class="t ts tm" x="245" y="102">10.244.1.6</text>
+  <text class="t ts" x="170" y="150">plage de Pods : 10.244.1.0/24</text>
+  <path class="zone" d="M355,20 H665 V170 H355 Z"/><text class="tb tg" x="368" y="42">node w2 · 10.0.0.12</text>
+  <rect class="pd" x="375" y="60" width="130" height="56" rx="8"/><text class="t tb" x="440" y="84">commandes</text><text class="t ts tm" x="440" y="102">10.244.2.9</text>
+  <rect class="pd" x="520" y="60" width="130" height="56" rx="8"/><text class="t tb" x="585" y="84">paiement</text><text class="t ts tm" x="585" y="102">10.244.2.4</text>
+  <text class="t ts" x="510" y="150">plage de Pods : 10.244.2.0/24</text>
+  <rect class="pu" x="140" y="190" width="400" height="40" rx="8"/><text class="t" x="340" y="215">plugin CNI : routes, tunnels ou eBPF entre les nodes</text>
+  <path class="ln" d="M165,88 C250,40 300,40 371,85"/><text class="t ts" x="268" y="36">10.244.1.5 → 10.244.2.9, sans NAT</text>
+</svg>
+<figcaption>Chaque node reçoit une plage d'adresses pour ses Pods. Le CNI s'assure que les paquets trouvent leur chemin entre les nodes.</figcaption>
+</figure>
+
+<h2>Ce que fait un plugin CNI</h2>
+<ul>
+<li>Quand un Pod est créé, le runtime appelle le CNI : il crée l'interface réseau du Pod et lui <strong>attribue une IP</strong> (c'est l'<em>IPAM</em>, la gestion des adresses).</li>
+<li>Il rend les Pods <strong>joignables entre nodes</strong>, soit par un <strong>overlay</strong> (encapsulation, VXLAN par exemple), soit par du <strong>routage</strong> direct (BGP).</li>
+<li>Beaucoup implémentent aussi les <strong>NetworkPolicies</strong> (le pare-feu entre Pods).</li>
+</ul>
+<div class="table-wrap"><table>
+<tr><th>Plugin</th><th>Particularité</th></tr>
+<tr><td><strong>Flannel</strong></td><td>Simple, un overlay VXLAN. Pas de NetworkPolicy à lui seul.</td></tr>
+<tr><td><strong>Calico</strong></td><td>Routage BGP, NetworkPolicies riches.</td></tr>
+<tr><td><strong>Cilium</strong></td><td>Basé sur <strong>eBPF</strong> (du code exécuté dans le noyau). Peut remplacer kube-proxy, offre de l'observabilité réseau. Projet gradué de la CNCF.</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl get pods -o wide
+NAME            READY   STATUS    IP           NODE
+front-5d8…      1/1     Running   10.244.1.5   w1
+commandes-7d…   1/1     Running   10.244.2.9   w2
+
+$ kubectl exec front-5d8… -- curl -s http://10.244.2.9:8080/healthz
+ok                    # le Pod de w1 joint directement celui de w2, par son IP
+</code></pre>
+<p>Ça marche… mais Malik remarque un problème : si <code>commandes</code> redémarre, son IP change. Impossible de l'écrire en dur dans <code>front</code>.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Sans plugin CNI, les nodes restent <code>NotReady</code></strong> et les Pods n'ont pas de réseau.</li>
+<li><strong>Les IP des Pods sont éphémères</strong> : elles changent à chaque recréation. On ne s'y fie jamais directement.</li>
+<li><strong>Par défaut, rien n'est filtré</strong> : tous les Pods se parlent, quels que soient leurs namespaces.</li>
+<li><strong>CNI ≠ CRI ≠ CSI</strong> : réseau, runtime, stockage. Trois interfaces, trois rôles.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Une IP unique par Pod. Tous les Pods se joignent <strong>sans NAT</strong>, sur tous les nodes.</li>
+<li>Le <strong>CNI</strong> implémente ce modèle : il attribue les IP et relie les nodes.</li>
+<li>Exemples : Flannel, Calico, <strong>Cilium</strong> (eBPF).</li>
+<li>Les IP des Pods sont éphémères : il faut un mécanisme stable, le <strong>Service</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu avais vu que les conteneurs d'un Pod partagent l'IP et <code>localhost</code> <span class="spiral">🔁 Le Pod</span>. Ici, on passe à l'échelle du cluster. Pour résoudre le problème des IP qui changent, page suivante : les <strong>Services</strong>.</p></div>
+</main>
+</body>
+</html>

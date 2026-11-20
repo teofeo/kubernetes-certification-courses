@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les types de contrôles de sécurité · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/03-controls-and-frameworks/01-types-de-controles"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les types de contrôles de sécurité</h1>
+<p class="lead">Un « contrôle », c'est une mesure qui réduit un risque. On les classe de deux façons : <strong>quand</strong> ils agissent (avant, pendant, après) et <strong>de quelle nature</strong> ils sont (technique, organisationnelle, physique).</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès présente son plan à Sofia : « Pod Security pour <em>empêcher</em>, Falco pour <em>détecter</em>, et une procédure de restauration pour <em>corriger</em>. Il nous faut les trois. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : empêcher, détecter, corriger</span>
+<ul>
+<li><strong>Préventif</strong> (<em>preventive</em>) : empêche l'incident. Ex. : RBAC, Pod Security Admission, NetworkPolicy, signature d'images.</li>
+<li><strong>Détectif</strong> (<em>detective</em>) : repère l'incident en cours ou passé. Ex. : journaux d'audit, Falco, alertes, scans réguliers.</li>
+<li><strong>Correctif</strong> (<em>corrective</em>) : limite les dégâts et rétablit. Ex. : rollback, restauration de sauvegarde, rotation des Secrets, isolation d'un node.</li>
+</ul>
+<p>On rencontre aussi les contrôles <strong>dissuasifs</strong> (bannière d'avertissement) et <strong>compensatoires</strong> (une mesure de remplacement quand le contrôle idéal est impossible).</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Contrôles préventifs, détectifs et correctifs sur une ligne de temps">
+  <path class="ln" d="M20,100 H660"/>
+  <rect class="rd" x="300" y="80" width="80" height="40" rx="8"/><text class="t tb" x="340" y="105">incident</text>
+  <rect class="nd" x="40" y="30" width="200" height="56" rx="10"/><text class="t tb tg" x="140" y="52">🛡️ Préventif</text><text class="t ts" x="140" y="72">RBAC, PSA, NetworkPolicy</text>
+  <rect class="cp" x="240" y="135" width="200" height="56" rx="10"/><text class="t tb tc" x="340" y="157">🔎 Détectif</text><text class="t ts" x="340" y="177">audit, Falco, alertes</text>
+  <rect class="pu" x="450" y="30" width="200" height="56" rx="10"/><text class="t tb tp" x="550" y="52">🩹 Correctif</text><text class="t ts" x="550" y="72">rollback, restauration</text>
+  <text class="t ts" x="140" y="118">avant</text><text class="t ts" x="550" y="118">après</text>
+</svg>
+<figcaption>Avant l'incident, on empêche ; pendant, on détecte ; après, on corrige.</figcaption>
+</figure>
+
+<h2>La deuxième classification : la nature du contrôle</h2>
+<div class="table-wrap"><table>
+<tr><th>Nature</th><th>Définition</th><th>Exemples chez CloudPizza</th></tr>
+<tr><td><strong>Technique</strong> (logique)</td><td>Appliqué par la technologie</td><td>RBAC, chiffrement d'etcd, NetworkPolicy, Falco</td></tr>
+<tr><td><strong>Administratif</strong> (organisationnel)</td><td>Politiques, procédures, formation</td><td>Revue de code obligatoire, procédure d'incident, formation des devs</td></tr>
+<tr><td><strong>Physique</strong></td><td>Protège les lieux et le matériel</td><td>Badge du datacenter, caméras (souvent chez le fournisseur cloud)</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : l'incident rejoué avec les trois types</h2>
+<div class="table-wrap"><table>
+<tr><th>Étape de l'attaque</th><th>Préventif</th><th>Détectif</th><th>Correctif</th></tr>
+<tr><td>Pod privilégié</td><td>PSA <code>restricted</code> en enforce</td><td>Audit : création d'un Pod privilégié</td><td>Supprimer le Pod, reconstruire le node</td></tr>
+<tr><td>Lecture des Secrets</td><td>RBAC sans <code>list secrets</code></td><td>Audit : <code>list secrets</code> par un ServiceAccount</td><td>Rotation des mots de passe</td></tr>
+<tr><td>Mineur</td><td>Admission des seules images signées</td><td>Falco : processus de minage</td><td>Supprimer, chercher la persistance</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un journal d'audit <strong>n'empêche rien</strong> : c'est un contrôle <strong>détectif</strong>.</li>
+<li>Une sauvegarde est un contrôle <strong>correctif</strong> (elle permet de rétablir), pas préventif.</li>
+<li>Un mode <code>warn</code> ou <code>audit</code> de Pod Security Admission est détectif ; seul <code>enforce</code> est préventif.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Selon le moment : <strong>préventif</strong>, <strong>détectif</strong>, <strong>correctif</strong> (+ dissuasif, compensatoire).</li>
+<li>Selon la nature : <strong>technique</strong>, <strong>administratif</strong>, <strong>physique</strong>.</li>
+<li>Une bonne défense combine les trois moments.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est la <span class="spiral">🔁 défense en profondeur</span> vue dans le temps. Les contrôles détectifs sont approfondis avec l'audit (3.7) et l'observabilité (5.3).</p></div>
+</main>
+</body>
+</html>

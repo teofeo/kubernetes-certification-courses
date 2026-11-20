@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scanner, épingler, faire confiance · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/05-artifact-repository-and-image-security/02-scanner-et-epingler"></script>
+</head>
+<body>
+<main class="content">
+<h1>Scanner, épingler, faire confiance</h1>
+<p class="lead">Une image propre aujourd'hui sera vulnérable demain : de nouvelles CVE sont publiées chaque jour. Il faut donc <strong>scanner</strong> en continu, <strong>épingler</strong> ce qu'on déploie et ne tirer que depuis des <strong>registres de confiance</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le Pod du mineur utilisait <code>docker.io/kubemetrics/agent:latest</code>, une image publique inconnue au nom rassurant. Personne n'avait de règle disant d'où les images pouvaient venir.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois contrôles</span>
+<ul>
+<li><strong>Scanner</strong> : comparer les paquets de l'image aux bases de vulnérabilités (CVE). Outils : <strong>Trivy</strong>, Grype, Clair, scanner intégré à Harbor. À faire <strong>dans la CI</strong>, <strong>dans le registre</strong> et <strong>régulièrement</strong> sur ce qui tourne.</li>
+<li><strong>Épingler</strong> : déployer par <strong>digest</strong> (<code>@sha256:…</code>), immuable, plutôt que par tag (mobile).</li>
+<li><strong>Restreindre la provenance</strong> : registre privé, liste de registres autorisés appliquée à l'admission, images signées.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Scan à chaque étape du cycle de vie de l'image">
+  <rect class="gr" x="10" y="60" width="100" height="56" rx="10"/><text class="t tb" x="60" y="92">code</text>
+  <rect class="cp" x="140" y="60" width="120" height="56" rx="10"/><text class="t tb" x="200" y="84">CI</text><text class="t ts" x="200" y="102">build + scan</text>
+  <rect class="pu" x="290" y="60" width="130" height="56" rx="10"/><text class="t tb" x="355" y="84">registre privé</text><text class="t ts" x="355" y="102">scan + signature</text>
+  <rect class="nd" x="450" y="60" width="100" height="56" rx="10"/><text class="t tb" x="500" y="84">admission</text><text class="t ts" x="500" y="102">registre ? signé ?</text>
+  <rect class="pd" x="580" y="60" width="90" height="56" rx="10"/><text class="t tb" x="625" y="84">cluster</text><text class="t ts" x="625" y="102">re-scan</text>
+  <path class="ln" d="M110,88 H136"/><path class="ln" d="M260,88 H286"/><path class="ln" d="M420,88 H446"/><path class="ln" d="M550,88 H576"/>
+  <text class="t ts tr" x="200" y="140">❌ CVE critique : build échoue</text><text class="t ts tr" x="500" y="140">❌ docker.io : refusé</text>
+  <text class="t ts" x="340" y="175">« shift left » : plus tôt on détecte, moins ça coûte</text>
+</svg>
+<figcaption>Le scan n'est pas un événement unique : il accompagne l'image jusqu'en production.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ trivy image --severity HIGH,CRITICAL --exit-code 1 registry.cloudpizza.fr/livraison:2.4
+registry.cloudpizza.fr/livraison:2.4 (debian 12.5)
+Total: 2 (HIGH: 1, CRITICAL: 1)
+# --exit-code 1 : la commande échoue s'il reste des HIGH/CRITICAL → la CI s'arrête
+
+$ crane digest registry.cloudpizza.fr/livraison:2.5
+sha256:9f2c4e1b...          # on déploie ensuite livraison@sha256:9f2c4e1b...
+</code></pre>
+
+<div class="table-wrap"><table>
+<tr><th>Référence</th><th>Immuable ?</th><th>Usage</th></tr>
+<tr><td><code>livraison:latest</code></td><td>Non</td><td>À éviter en production</td></tr>
+<tr><td><code>livraison:2.5</code></td><td>Non (on peut repousser un autre contenu sous ce tag)</td><td>Lisible, acceptable avec un registre aux tags immuables</td></tr>
+<tr><td><code>livraison@sha256:9f2c…</code></td><td><strong>Oui</strong></td><td>Garantit exactement l'image testée et signée</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un scan ne trouve que les vulnérabilités <strong>connues</strong> (CVE publiées) dans les paquets qu'il sait identifier : ce n'est pas une garantie d'absence de faille.</li>
+<li>Une image scannée « propre » au build peut devenir vulnérable : il faut <strong>re-scanner</strong> régulièrement.</li>
+<li>Seul le <strong>digest</strong> est immuable. Un tag versionné peut être réécrit (sauf si le registre l'interdit).</li>
+<li>Le scan seul ne dit pas <strong>qui</strong> a construit l'image : c'est le rôle de la <strong>signature</strong> (5.1).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Scanner en CI, dans le registre et en continu (Trivy, Grype, Clair, Harbor).</li>
+<li>Épingler par <strong>digest</strong>.</li>
+<li>Registres privés de confiance, liste blanche appliquée à l'admission.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Tag vs digest</span> et Harbor ont été vus en KCNA. On approfondit le registre en 5.2, la vérification à l'admission en 5.7 et la signature en 5.1.</p></div>
+</main>
+</body>
+</html>

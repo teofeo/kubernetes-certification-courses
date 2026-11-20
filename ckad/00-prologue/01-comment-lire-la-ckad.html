@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment lire la CKAD · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/00-prologue/01-comment-lire-la-ckad"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Prologue</span></div>
+<h1>Comment lire la CKAD</h1>
+<p class="lead">Même cours, même équipe, même fil rouge. Ce qui change : on ne te demande plus de reconnaître la bonne réponse, mais de la <strong>produire</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik présente Nora à l'équipe : « Nora est en alternance chez nous pour un an. Elle sait coder, elle connaît un peu Docker. Je vais lui apprendre à livrer sur Kubernetes. » Nora : « Et moi, je vais poser toutes les questions que tu n'oses plus poser. » Jade, qui a passé la CKAD l'an dernier : « Retenez une chose : le jour de l'examen, ce n'est pas la théorie qui manque, c'est le temps. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : passer de « je comprends » à « je l'écris en 2 minutes »</span>
+<p>Chaque page garde la structure que tu connais (scénario, idée, schéma, exemple, pièges, à retenir, emboîte), avec deux encadrés en plus :</p>
+<ul>
+<li><strong>⌨️ Au clavier</strong> : les commandes qui produisent le résultat sans tout taper. Exemple : <code>kubectl create deployment … --dry-run=client -o yaml &gt; d.yaml</code>, puis on modifie le fichier.</li>
+<li><strong>🎯 Tâche type examen</strong> : un énoncé, avec le contexte (hôte, namespace) et une solution dépliable. C'est le format exact de l'examen.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Les trois marches déjà franchies et la CKAD">
+  <rect class="gr" x="10" y="120" width="150" height="56" rx="8"/><text class="t tb" x="85" y="145">KCNA</text><text class="t ts" x="85" y="164">comprendre</text>
+  <rect class="gr" x="175" y="85" width="150" height="91" rx="8"/><text class="t tb" x="250" y="112">KCSA</text><text class="t ts" x="250" y="131">protéger</text>
+  <rect class="cp" x="340" y="50" width="150" height="126" rx="8"/><text class="t tb tc" x="415" y="78">CKAD</text><text class="t ts" x="415" y="97">écrire, livrer,</text><text class="t ts" x="415" y="113">réparer une app</text><text class="t ts" x="415" y="145">⌨️ au clavier</text>
+  <rect class="b" x="505" y="15" width="165" height="161" rx="8" style="stroke-dasharray:6 5"/><text class="t tb" x="587" y="42">CKA</text><text class="t ts" x="587" y="61">administrer</text><text class="t ts" x="587" y="77">le cluster</text>
+  <path class="ln" d="M160,140 H172"/><path class="ln" d="M325,115 H337"/><path class="ln" d="M490,90 H502"/>
+</svg>
+<figcaption>Chaque marche reprend les notions de la précédente, plus en profondeur… et maintenant au clavier.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : la même notion, trois fois</h2>
+<div class="table-wrap"><table>
+<tr><th>Certification</th><th>Ce qu'on te demande sur les ConfigMaps</th></tr>
+<tr><td>KCNA</td><td>« À quoi sert un ConfigMap ? » (QCM)</td></tr>
+<tr><td>KCSA</td><td>« Pourquoi ne pas y mettre un mot de passe ? » (QCM)</td></tr>
+<tr><td>CKAD</td><td>« Crée le ConfigMap <code>fidelite-config</code> avec la clé <code>TAUX=10</code> dans le namespace <code>fidelite</code>, et injecte-le comme variables d'environnement dans le Deployment existant. » (tâche, 4 %)</td></tr>
+</table></div>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : la première chose à retenir</span>
+<pre><code class="sh">
+$ kubectl create configmap fidelite-config --from-literal=TAUX=10 -n fidelite
+$ kubectl set env deployment/fidelite --from=configmap/fidelite-config -n fidelite
+</code></pre>
+<p>Deux lignes, aucun YAML à écrire. Une bonne partie de la CKAD se joue sur ce genre de raccourcis.</p></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Lire la CKAD comme un QCM : tu comprendras tout, mais tu manqueras de temps. Fais les tâches type examen <strong>avant</strong> d'ouvrir la solution.</li>
+<li>Négliger les détails : un nom, un namespace, un port ou un label faux, et la tâche vaut 0.</li>
+<li>Vouloir tout écrire en YAML à la main : générer, puis modifier.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Deux encadrés nouveaux : ⌨️ Au clavier et 🎯 Tâche type examen.</li>
+<li>Les quiz ajoutent des commandes à taper, la révision une simulation pratique de 2 h.</li>
+<li>La vitesse compte autant que la justesse.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Avant de commencer, lis comment se passe concrètement l'examen : l'environnement, la documentation autorisée et la gestion du temps changent la façon de travailler.</p></div>
+</main>
+</body>
+</html>

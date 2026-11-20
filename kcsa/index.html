@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KCSA : le sommaire · Cours Kubernetes</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+<script src="../assets/js/nav.js" data-page="kcsa/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCSA</span><span class="badge muted">Kubernetes and Cloud Native Security Associate</span></div>
+<h1>KCSA : le sommaire</h1>
+<p class="lead">La deuxième marche. On reprend tout ce que la KCNA a construit, mais avec les yeux d'un attaquant… puis d'un défenseur. Objectif : <strong>comprendre</strong> où un cluster est fragile, et quelle protection ferme chaque porte.</p>
+
+<div class="box exam"><span class="box-title">🎓 L'examen en bref</span>
+<ul>
+<li><strong>60 questions à choix multiple</strong>, <strong>90 minutes</strong>, en ligne et surveillé.</li>
+<li>Seuil de réussite : <strong>75 %</strong>.</li>
+<li>Aucune commande à taper : tout est en QCM. Il faut savoir <strong>reconnaître</strong> une configuration dangereuse et <strong>choisir</strong> la bonne protection.</li>
+</ul></div>
+
+<h2>Les 6 domaines officiels de la CNCF</h2>
+<div class="weights">
+  <div style="width:14%;background:#326ce5">D1 · 14 %</div>
+  <div style="width:22%;background:#2f8f4e">D2 · 22 %</div>
+  <div style="width:22%;background:#d9731a">D3 · 22 %</div>
+  <div style="width:16%;background:#c0392b">D4 · 16 %</div>
+  <div style="width:16%;background:#7c4ddb">D5 · 16 %</div>
+  <div style="width:10%;background:#5d6d7e">D6</div>
+</div>
+<p class="notice">Overview of Cloud Native Security · Cluster Component Security · Security Fundamentals · Threat Model · Platform Security · Compliance and Security Frameworks (10 %)</p>
+
+<div class="box idea"><span class="box-title">💡 Pourquoi l'ordre de lecture diffère de la numérotation officielle</span>
+<p>Les <strong>noms et numéros officiels</strong> sont conservés partout (D2, 3.4…), mais on lit dans l'ordre où chaque notion s'appuie sur la précédente :</p>
+<ol>
+<li><strong>Domaine 1 · Overview</strong> : la carte générale (4C, isolation, images, code).</li>
+<li><strong>Domaine 3 · Security Fundamentals</strong> : le vocabulaire de base (authentification, autorisation, Secrets, Pod Security, NetworkPolicy, audit). On en a besoin partout ensuite.</li>
+<li><strong>Domaine 2 · Cluster Component Security</strong> : on durcit chaque pièce du cluster, avec les outils du domaine 3.</li>
+<li><strong>Domaine 5 · Platform Security</strong> : supply chain, admission, PKI, mesh, détection.</li>
+<li><strong>Domaine 4 · Threat Model</strong> : on rejoue l'attaque du prologue étape par étape, et on sait déjà quelle défense bloque chaque étape.</li>
+<li><strong>Domaine 6 · Compliance</strong> : les référentiels et les outils qui prouvent qu'on est conforme.</li>
+</ol>
+<p>Dans chaque domaine, les sous-domaines sont aussi lus dans l'ordre le plus logique. Il suffit de suivre « Suivant → ».</p>
+</div>
+
+<div class="box emboite"><span class="box-title">🔗 Ce qu'il faut avoir en tête depuis la KCNA</span>
+<p>L'architecture (API server, etcd, kubelet…), le parcours d'une requête (authN → authZ → admission), RBAC, les Pod Security Standards et les NetworkPolicies ont été <em>présentés</em> en KCNA. Ici, on les <strong>approfondit</strong> : les badges <span class="spiral">🔁 On y revient</span> signalent chaque retour.</p></div>
+
+<div data-toc="course"></div>
+</main>
+</body>
+</html>

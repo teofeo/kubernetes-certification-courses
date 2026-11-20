@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>describe, events et logs · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/04-troubleshooting/03-describe-events-logs"></script>
+</head>
+<body>
+<main class="content">
+<h1>describe, events et logs</h1>
+<p class="lead">Trois sources d'indices. Les <strong>events</strong> racontent ce que Kubernetes a fait. Les <strong>logs</strong> racontent ce que l'application a dit. <code>describe</code> rassemble le tout.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le Pod <code>commandes</code> est en <code>CrashLoopBackOff</code>. Jade lance <code>kubectl logs</code>… et ne voit qu'une ligne : « Starting server… ». Le conteneur vient de redémarrer, et les logs du crash sont ailleurs.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li><strong>Events</strong> : des objets Kubernetes courts, créés par les composants (scheduler, kubelet, controllers) pour signaler ce qui se passe : <code>Scheduled</code>, <code>Pulling</code>, <code>Failed</code>, <code>BackOff</code>, <code>Unhealthy</code>… Ils sont <strong>conservés environ une heure</strong>.</li>
+<li><strong>Logs</strong> : ce que l'application écrit sur sa <strong>sortie standard</strong> (stdout) et sa <strong>sortie d'erreur</strong> (stderr). Le kubelet les conserve sur le node, pour le conteneur actuel et le précédent.</li>
+<li><strong><code>describe</code></strong> : une vue lisible d'un objet, avec ses conditions, ses conteneurs (état actuel, dernier état, code de sortie) et ses <strong>events</strong> récents.</li>
+</ul>
+</div>
+
+<h2>🔍 L'exemple concret : lire un describe</h2>
+<pre><code class="sh">
+$ kubectl describe pod commandes-5d8f7-xk2p9 -n cloudpizza
+Name:         commandes-5d8f7-xk2p9
+Node:         w2/10.0.0.12
+Status:       Running
+Containers:
+  api:
+    Image:          registry.cloudpizza.fr/commandes:1.3
+    State:          Waiting
+      Reason:       CrashLoopBackOff         # l'état actuel
+    Last State:     Terminated
+      Reason:       Error                    # comment s'est terminée l'exécution précédente
+      Exit Code:    1                        # erreur applicative (137 = OOM, typiquement)
+    Restart Count:  6
+    Environment:
+      DATABASE_URL: &lt;set to the key 'url' of config map 'commandes-config'&gt;
+Conditions:
+  Ready             False
+Events:
+  Type     Reason     Age                  From      Message
+  Normal   Scheduled  8m                   scheduler Successfully assigned cloudpizza/commandes… to w2
+  Normal   Pulled     8m                   kubelet   Container image "…:1.3" already present on machine
+  Warning  BackOff    30s (x25 over 8m)    kubelet   Back-off restarting failed container api
+</code></pre>
+
+<h2>🔍 Les logs : les bonnes options</h2>
+<pre><code class="sh">
+$ kubectl logs commandes-5d8f7-xk2p9 --previous      # les logs de l'exécution qui a planté
+Error: connection to postgres:5432 refused           # 🎯 la cause !
+
+$ kubectl logs commandes-5d8f7-xk2p9 -c api          # -c : choisir le conteneur (Pod multi-conteneurs)
+$ kubectl logs -f deploy/commandes                   # -f : suivre en direct (un Pod du Deployment)
+$ kubectl logs -l app=commandes --tail=50            # -l : tous les Pods qui ont ce label
+</code></pre>
+
+<h2>🔍 Les events du namespace</h2>
+<pre><code class="sh">
+$ kubectl get events -n cloudpizza --sort-by=.lastTimestamp
+LAST SEEN   TYPE      REASON             OBJECT                 MESSAGE
+2m          Warning   FailedScheduling   pod/cuisine-6c…        0/3 nodes are available: 3 Insufficient cpu.
+1m          Warning   Unhealthy          pod/front-7c…          Readiness probe failed: HTTP probe failed with statuscode: 503
+30s         Warning   BackOff            pod/commandes-5d…      Back-off restarting failed container
+</code></pre>
+
+<h2>Ne pas oublier les nodes</h2>
+<pre><code class="sh">
+$ kubectl describe node w2
+Conditions:
+  MemoryPressure   False
+  DiskPressure     True       # 🎯 le disque du node est presque plein → évictions possibles
+  PIDPressure      False
+  Ready            True
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong><code>--previous</code></strong> est indispensable après un crash : sans lui, on lit les logs du conteneur qui vient de redémarrer.</li>
+<li><strong>Les events expirent</strong> (environ 1 h par défaut) : un incident d'hier n'y est plus. Pour l'historique, il faut une solution de logs et d'événements centralisée.</li>
+<li><strong><code>kubectl logs</code> ne montre que stdout et stderr</strong>. Si l'application écrit dans un fichier, il n'apparaît pas (d'où l'importance de logger sur stdout).</li>
+<li>Quand le Pod est supprimé, ses logs disparaissent du node.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>describe</strong> : état actuel et dernier état des conteneurs, code de sortie, conditions, events.</li>
+<li><strong>events</strong> : ce que fait Kubernetes, gardés environ 1 h. <code>kubectl get events --sort-by=.lastTimestamp</code>.</li>
+<li><strong>logs</strong> : stdout/stderr de l'application. <code>--previous</code>, <code>-c</code>, <code>-f</code>, <code>-l</code>.</li>
+<li>Conditions des nodes : <code>MemoryPressure</code>, <code>DiskPressure</code>, <code>PIDPressure</code>, <code>Ready</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Logger sur stdout est un principe <span class="spiral">🔁 12-factor</span>, et la centralisation des logs reviendra en <span class="spiral">🔁 Observability</span>. Tu as les outils. Passons à la pratique avec de vraies enquêtes, page suivante.</p></div>
+</main>
+</body>
+</html>

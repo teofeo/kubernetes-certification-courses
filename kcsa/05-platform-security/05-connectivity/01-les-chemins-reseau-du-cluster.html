@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les chemins réseau du cluster · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/05-connectivity/01-les-chemins-reseau-du-cluster"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les chemins réseau du cluster</h1>
+<p class="lead">Un cluster, ce sont des flux dans tous les sens : administrateurs vers l'API, nodes vers l'API, API vers les kubelets, Pods entre eux, trafic entrant et sortant. Chaque chemin doit être <strong>chiffré</strong>, <strong>authentifié</strong> et <strong>limité</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès dessine tous les flux du cluster sur le tableau. Jade s'étonne : « L'API server se connecte <em>aux</em> kubelets ? Je croyais que c'était l'inverse. » Inès : « Les deux. Et le second sens est souvent oublié. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les deux sens entre control plane et nodes</span>
+<ul>
+<li><strong>Nodes → API server</strong> : les kubelets et les Pods appellent l'API en HTTPS (6443), avec certificats ou jetons. C'est le sens principal.</li>
+<li><strong>API server → kubelets</strong> : pour <code>kubectl logs</code>, <code>exec</code>, <code>port-forward</code>. L'API server doit <strong>vérifier</strong> le certificat du kubelet (<code>--kubelet-certificate-authority</code>), sinon il est exposé à une interception.</li>
+<li><strong>Konnectivity</strong> : quand le control plane est dans un autre réseau (clusters managés), un tunnel initié depuis les nodes (agent) vers un serveur côté control plane transporte ce trafic, sans ouvrir de ports entrants sur les nodes.</li>
+<li><strong>Accès administrateur</strong> : endpoint privé, VPN ou bastion.</li>
+<li><strong>Entrée et sortie</strong> : TLS sur l'Ingress/Gateway ; trafic sortant filtré (egress gateway, NetworkPolicies egress, pare-feu).</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Flux réseau entre utilisateurs, control plane, nodes et Internet">
+  <rect class="gr" x="10" y="20" width="120" height="50" rx="10"/><text class="t tb" x="70" y="42">👩 admin</text><text class="t ts" x="70" y="58">VPN / bastion</text>
+  <rect class="cp" x="230" y="15" width="200" height="60" rx="12"/><text class="t tb" x="330" y="40">API server :6443</text><text class="t ts" x="330" y="58">+ Konnectivity server</text>
+  <rect class="nd" x="230" y="140" width="200" height="90" rx="12"/><text class="t tb" x="330" y="162">node</text><text class="t ts" x="330" y="182">kubelet :10250</text><text class="t ts" x="330" y="200">Konnectivity agent</text><text class="t ts" x="330" y="218">Pods</text>
+  <rect class="gr" x="530" y="20" width="140" height="50" rx="10"/><text class="t tb" x="600" y="42">clients</text><text class="t ts" x="600" y="58">Internet</text>
+  <rect class="b" x="530" y="140" width="140" height="50" rx="10"/><text class="t tb" x="600" y="162">Ingress TLS</text><text class="t ts" x="600" y="178">Gateway</text>
+  <path class="ln" d="M130,45 H226"/><text class="t ts" x="178" y="38">TLS + OIDC</text>
+  <path class="ln" d="M300,136 V79"/><text class="t ts" x="262" y="110">kubelet → API</text>
+  <path class="ln" d="M360,79 V136"/><text class="t ts" x="410" y="110">API → kubelet</text><text class="t ts" x="410" y="124">(logs, exec) vérifié</text>
+  <path class="ln" d="M600,70 V136"/><path class="ln" d="M530,170 H434"/>
+  <path class="lnd" d="M230,210 C150,210 120,240 60,240"/><text class="t ts" x="110" y="232">egress filtré</text>
+</svg>
+<figcaption>Chaque flèche : chiffrée, authentifiée, et seulement si nécessaire.</figcaption>
+</figure>
+
+<h2>Le tableau des flux</h2>
+<div class="table-wrap"><table>
+<tr><th>Flux</th><th>Protection</th></tr>
+<tr><td>Admin → API server</td><td>TLS (CA vérifiée), OIDC, endpoint privé / VPN / IP autorisées</td></tr>
+<tr><td>Kubelet, Pods → API server</td><td>TLS, certificats clients ou jetons liés, RBAC</td></tr>
+<tr><td>API server → kubelet</td><td>TLS avec vérification (<code>--kubelet-certificate-authority</code>), authentification de l'API server auprès du kubelet</td></tr>
+<tr><td>API server → etcd</td><td>mTLS, réseau privé</td></tr>
+<tr><td>Control plane distant → nodes</td><td>Konnectivity (tunnel initié depuis les nodes)</td></tr>
+<tr><td>Internet → applications</td><td>Ingress/Gateway en TLS, WAF éventuel, rate limiting</td></tr>
+<tr><td>Pods → Internet</td><td>NetworkPolicy egress, egress gateway, proxy, pare-feu</td></tr>
+<tr><td>Pod ↔ Pod</td><td>NetworkPolicies, chiffrement CNI ou mTLS</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le flux <strong>API server → kubelet</strong> existe (logs, exec) et doit être vérifié.</li>
+<li>Konnectivity <strong>remplace</strong> les anciens tunnels SSH ; le tunnel est initié <strong>depuis les nodes</strong>.</li>
+<li>Le <strong>trafic sortant</strong> est souvent oublié : c'est par lui qu'un attaquant télécharge ses outils et exfiltre des données.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Deux sens entre control plane et nodes ; les deux en TLS vérifié.</li>
+<li>Konnectivity pour un control plane dans un autre réseau.</li>
+<li>Accès admin restreint ; entrée en TLS ; sortie filtrée.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Durcir l'infrastructure</span> (1.2), <span class="spiral">🔁 kubelet</span> (2.4), <span class="spiral">🔁 Ingress et Gateway</span> (KCNA). La page suivante chiffre et authentifie les flux entre services avec un mesh.</p></div>
+</main>
+</body>
+</html>

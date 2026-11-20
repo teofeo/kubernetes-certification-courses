@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sécuriser le scheduler · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/04-scheduler/01-scheduler"></script>
+</head>
+<body>
+<main class="content">
+<h1>Sécuriser le scheduler</h1>
+<p class="lead">Le scheduler décide où tourne chaque Pod. Le compromettre, c'est pouvoir placer des Pods sensibles sur un node contrôlé par l'attaquant, ou empêcher le cluster de placer quoi que ce soit.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès s'interroge : « Si un attaquant pouvait choisir le node du Pod <code>paiement</code>… il le mettrait sur le node qu'il contrôle déjà, et lirait ses Secrets en mémoire. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un composant interne, peu exposé</span>
+<ul>
+<li>Le scheduler n'a pas besoin d'être joignable depuis le réseau : <code>--bind-address=127.0.0.1</code>, port sécurisé <strong>10259</strong> avec authentification et autorisation.</li>
+<li><code>--profiling=false</code>, kubeconfig (<code>scheduler.conf</code>) en permissions restrictives.</li>
+<li>Ses droits RBAC sont ceux du ClusterRole <code>system:kube-scheduler</code> : lire les Pods et les nodes, écrire les <em>bindings</em>.</li>
+<li>Attention à qui peut <strong>influencer</strong> le placement : <code>nodeName</code> (contourne le scheduler), labels de nodes, tolerations, PriorityClasses, schedulers personnalisés.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Façons d'influencer le placement d'un Pod">
+  <rect class="cp" x="240" y="20" width="200" height="56" rx="10"/><text class="t tb" x="340" y="44">kube-scheduler</text><text class="t ts" x="340" y="62">127.0.0.1:10259</text>
+  <rect class="nd" x="500" y="110" width="170" height="56" rx="10"/><text class="t tb" x="585" y="134">node choisi</text><text class="t ts" x="585" y="152">binding</text>
+  <path class="ln" d="M440,48 C520,48 585,70 585,106"/>
+  <rect class="rd" x="10" y="110" width="200" height="56" rx="10"/><text class="t tb" x="110" y="134">spec.nodeName</text><text class="t ts" x="110" y="152">contourne le scheduler ⚠️</text>
+  <path class="lnr" d="M210,138 H496"/>
+  <rect class="b" x="10" y="20" width="200" height="56" rx="10"/><text class="t ts" x="110" y="42">labels de node, tolerations,</text><text class="t ts" x="110" y="60">PriorityClass, autre scheduler</text>
+  <path class="lnd" d="M210,48 H236"/>
+</svg>
+<figcaption>On protège le scheduler, et on contrôle qui peut orienter ses décisions.</figcaption>
+</figure>
+
+<h2>Les leviers d'abus et leurs parades</h2>
+<div class="table-wrap"><table>
+<tr><th>Levier</th><th>Abus possible</th><th>Parade</th></tr>
+<tr><td><code>spec.nodeName</code></td><td>Placer un Pod sur un node précis sans aucun filtre (taints ignorés)</td><td>Politique d'admission qui interdit nodeName aux utilisateurs</td></tr>
+<tr><td>Modifier les labels des nodes</td><td>Attirer des Pods sensibles sur un node compromis</td><td>RBAC : pas de <code>patch nodes</code> ; NodeRestriction empêche un kubelet de poser certains labels sur lui-même</td></tr>
+<tr><td>PriorityClass élevée</td><td>Évincer (préempter) les Pods des autres</td><td>Quotas sur les PriorityClasses par namespace</td></tr>
+<tr><td><code>schedulerName</code></td><td>Utiliser un scheduler non contrôlé</td><td>N'autoriser que les schedulers connus (admission)</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un Pod avec <code>nodeName</code> n'est <strong>pas</strong> examiné par le scheduler : ni taints, ni affinités, ni vérification de capacité.</li>
+<li>Le scheduler <strong>ne démarre pas</strong> les Pods (c'est le kubelet) : le compromettre permet d'influencer le placement, pas d'exécuter directement du code.</li>
+<li>Comme pour le controller manager : <code>--profiling=false</code> et <code>--bind-address=127.0.0.1</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Scheduler : 10259, lié à localhost, profiling off, kubeconfig protégé.</li>
+<li>Contrôler les leviers : nodeName, labels de nodes, PriorityClasses, schedulerName.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Scheduling</span> (KCNA) et nodes dédiés (3.6). NodeRestriction est détaillé avec le <strong>kubelet</strong> (2.4).</p></div>
+</main>
+</body>
+</html>

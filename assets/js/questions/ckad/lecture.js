@@ -1,0 +1,374 @@
+/* CKAD · Atelier de lecture : manifeste ou fichier (t: "yaml") ou sortie de commande (t: "sortie"). */
+
+/* ---------- Domaine 1 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "ckad-1.2", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Nora a appliqué son DaemonSet. Que dit cette erreur ?",
+    c: `$ kubectl apply -f ds.yaml
+Error from server (BadRequest): error when creating "ds.yaml": DaemonSet in version "v1" cannot be handled
+as a DaemonSet: strict decoding error: unknown field "spec.replicas", unknown field "spec.strategy"`,
+    o: ["Le fichier vient d'un Deployment : il faut retirer `replicas` et `strategy`", "Le cluster ne supporte pas les DaemonSets", "Il manque le namespace", "L'image est introuvable"],
+    x: ["Juste : un DaemonSet n'a ni nombre de réplicas ni `strategy` (il a `updateStrategy`).", "Faux : les DaemonSets sont natifs.", "Faux : sans namespace, c'est celui du contexte.", "Faux : l'objet n'a même pas été créé."],
+    e: "« unknown field » = un champ qui n'existe pas pour ce type de ressource.", p: "03-daemonset-et-statefulset" },
+  { t: "yaml",
+    q: "Ce CronJob est refusé. Où est l'erreur ?",
+    c: `apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: expiration
+spec:
+  schedule: "0 3 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Always
+          containers:
+          - name: expirer
+            image: registry.cloudpizza.fr/fidelite:1.1`,
+    o: ["`restartPolicy: Always` est interdit dans un Job : `Never` ou `OnFailure`", "Il manque `concurrencyPolicy`", "Le schedule est invalide", "`jobTemplate` devrait s'appeler `template`"],
+    x: ["Juste : un Pod qui redémarre toujours ne se terminerait jamais.", "Faux : facultatif (Allow par défaut).", "Faux : tous les jours à 3 h, valide.", "Faux : `jobTemplate` est le bon champ pour un CronJob."],
+    e: "`kubectl create cronjob` génère `restartPolicy: OnFailure`.", p: "04-job-et-cronjob" },
+  { t: "sortie", cl: "sh",
+    q: "Que montre cette sortie ?",
+    c: `$ kubectl get job recalcul -n fidelite
+NAME       STATUS    COMPLETIONS   DURATION   AGE
+recalcul   Running   3/5           48s        48s
+$ kubectl get pods -l job-name=recalcul -n fidelite
+NAME             READY   STATUS      RESTARTS   AGE
+recalcul-4kz2p   0/1     Completed   0          48s
+recalcul-9q8wl   0/1     Completed   0          40s
+recalcul-c7x1m   0/1     Completed   0          31s
+recalcul-m2v5d   1/1     Running     0          22s
+recalcul-x8b3r   1/1     Running     0          20s`,
+    o: ["Un Job avec `completions: 5` et `parallelism: 2` : 3 réussites, 2 Pods en cours", "Un Job en échec qui réessaie", "Un Job avec 5 Pods en parallèle", "Un CronJob qui a lancé 5 Jobs"],
+    x: ["Juste : 3/5 terminés, et jamais plus de 2 Pods actifs à la fois.", "Faux : aucun Pod en Error.", "Faux : seuls 2 tournent en même temps.", "Faux : un seul Job, nommé recalcul."],
+    e: "Le label `job-name` est posé automatiquement sur les Pods d'un Job.", p: "04-job-et-cronjob" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-1.3", qs: [
+  { t: "yaml",
+    q: "Pourquoi ce Job ne se termine-t-il jamais ?",
+    c: `spec:
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: export
+        image: registry.cloudpizza.fr/fidelite:1.1
+        command: ["python", "-m", "fidelite.export"]
+      - name: proxy
+        image: registry.cloudpizza.fr/db-proxy:2.0     # tourne en continu`,
+    o: ["Le proxy est un sidecar classique qui ne s'arrête jamais : le Pod reste Running même après la fin de l'export", "`restartPolicy: Never` empêche la fin", "Un Job ne peut avoir qu'un conteneur", "L'export échoue en boucle"],
+    x: ["Juste : en sidecar natif (`initContainers` + `restartPolicy: Always`), le proxy serait arrêté après la fin de l'export.", "Faux : c'est une valeur valide pour un Job.", "Faux : plusieurs conteneurs sont acceptés.", "Faux : rien ne l'indique."],
+    e: "C'est le problème historique des proxys de service mesh dans les Jobs.", p: "02-sidecars" },
+  { t: "sortie", cl: "sh",
+    q: "Que se passe-t-il pour ce Pod ?",
+    c: `$ kubectl get pod fidelite-7d9f -n fidelite
+NAME            READY   STATUS                  RESTARTS      AGE
+fidelite-7d9f   0/2     Init:CrashLoopBackOff   4 (30s ago)   3m
+$ kubectl logs fidelite-7d9f -c migrer-schema -n fidelite | tail -1
+psycopg.OperationalError: connection to server at "postgres-0.postgres" failed: Name or service not known`,
+    o: ["L'init container de migration échoue : le nom `postgres-0.postgres` ne se résout pas depuis ce namespace, il faut `postgres-0.postgres.cloudpizza`", "Le conteneur principal plante", "Le Pod n'est pas placé", "La base est pleine"],
+    x: ["Juste : `postgres` est dans le namespace `cloudpizza` ; depuis `fidelite`, il faut ajouter le namespace au nom.", "Faux : il n'a pas encore démarré (`Init:`).", "Faux : il est placé, l'init container tourne.", "Faux : on n'a même pas joint la base."],
+    e: "Un Service d'un autre namespace : `<service>.<namespace>` (et pour un Pod de StatefulSet : `<pod>.<service>.<namespace>`).", p: "01-init-containers" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-1.4", qs: [
+  { t: "yaml",
+    q: "Ce Pod est refusé. Pourquoi ?",
+    c: `spec:
+  containers:
+  - name: fidelite
+    image: registry.cloudpizza.fr/fidelite:1.1
+    volumeMounts:
+    - name: cache
+      mountPath: /tmp
+  volumes:
+  - name: tmp
+    emptyDir: {}`,
+    o: ["Le montage s'appelle `cache` mais le volume s'appelle `tmp` : les noms doivent correspondre", "`/tmp` ne peut pas être un point de montage", "Il manque `sizeLimit`", "`emptyDir: {}` est invalide"],
+    x: ["Juste : « volumeMounts[0].name: Not found: \"cache\" ».", "Faux : on monte souvent un emptyDir sur `/tmp`.", "Faux : facultatif.", "Faux : `{}` = valeurs par défaut, valide."],
+    e: "Le lien entre volume et montage se fait par le nom.", p: "01-volumes-ephemeres" },
+  { t: "sortie", cl: "sh",
+    q: "Quel est l'état de ces PVC ?",
+    c: `$ kubectl get pvc -n fidelite
+NAME           STATUS    VOLUME       CAPACITY   ACCESS MODES   STORAGECLASS
+cartes-pdf     Bound     pvc-91c2…    5Gi        RWO            rapide
+archives       Pending                                          manuel
+data-soldes-0  Bound     pvc-3e1f…    500Mi      RWO            rapide`,
+    o: ["`archives` n'a trouvé aucun PV compatible (classe `manuel`) : vérifier taille, accessModes et classe du PV", "Les trois PVC sont utilisables", "`cartes-pdf` est en erreur car il est RWO", "`data-soldes-0` doit être supprimé"],
+    x: ["Juste : `kubectl describe pvc archives` donnera la raison exacte.", "Faux : `archives` est Pending.", "Faux : Bound, tout va bien.", "Faux : c'est le PVC d'un Pod de StatefulSet."],
+    e: "Pending + classe manuelle : aucun PV ne correspond (ou il est déjà lié à un autre PVC).", p: "02-pvc-cote-developpeur" }
+]});
+
+/* ---------- Domaine 4 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "ckad-4.2", qs: [
+  { t: "yaml",
+    q: "Ce RoleBinding doit donner le Role `lecteur-config` au ServiceAccount `fidelite`. Pourquoi les Pods n'ont-ils aucun droit ?",
+    c: `apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: fidelite-lecteur
+  namespace: fidelite
+subjects:
+- kind: ServiceAccount
+  name: fidelite
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lecteur-config`,
+    o: ["Le sujet vise le ServiceAccount `fidelite` du namespace `default`, pas celui de `fidelite`", "Un RoleBinding ne peut pas viser un ServiceAccount", "Il manque `verbs`", "`roleRef` doit être un ClusterRole"],
+    x: ["Juste : le namespace du sujet doit être `fidelite`.", "Faux : `kind: ServiceAccount` est valide.", "Faux : les verbes sont dans le Role.", "Faux : un Role du même namespace convient."],
+    e: "Avec `kubectl create rolebinding --serviceaccount=fidelite:fidelite`, l'erreur est impossible.", p: "02-rbac-pour-le-developpeur" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-4.3", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Pourquoi le Deployment `fidelite` est-il bloqué à 4 réplicas sur 6 ?",
+    c: `$ kubectl describe quota -n fidelite
+Name:            fidelite-quota
+Resource         Used   Hard
+--------         ----   ----
+limits.memory    2Gi    2Gi
+pods             4      10
+requests.cpu     1      2`,
+    o: ["La somme des limits mémoire a atteint le plafond (2Gi/2Gi) : les nouveaux Pods sont refusés par le quota", "Le nombre de Pods est au maximum", "Le CPU est épuisé", "Les nodes sont pleins"],
+    x: ["Juste : chaque nouveau Pod ajouterait 512Mi de limit mémoire.", "Faux : 4 sur 10.", "Faux : 1 sur 2.", "Faux : le quota refuse avant même le placement."],
+    e: "Le refus est visible dans les événements du ReplicaSet (exceeded quota).", p: "02-quotas-et-limitrange" },
+  { t: "sortie", cl: "sh",
+    q: "Que montre cette sortie ?",
+    c: `$ kubectl describe pod fidelite-7d9f -n fidelite | grep -A4 "Last State"
+    Last State:     Terminated
+      Reason:       OOMKilled
+      Exit Code:    137
+$ kubectl get pod fidelite-7d9f -n fidelite -o jsonpath='{.spec.containers[0].resources.limits}'
+{"memory":"128Mi"}`,
+    o: ["Le conteneur a dépassé sa limit de 128Mi et a été tué par le noyau : augmenter la limit (après mesure)", "Le conteneur a été ralenti", "Le node a redémarré", "L'image est corrompue"],
+    x: ["Juste : OOMKilled + 137 = limite mémoire dépassée.", "Faux : c'est le comportement du CPU.", "Faux : rien ne l'indique.", "Faux : le conteneur a bien tourné."],
+    e: "Vérifier la consommation réelle avec `kubectl top`, et chercher une éventuelle fuite mémoire.", p: "01-requests-limits-et-qos" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-4.6", qs: [
+  { t: "yaml",
+    q: "Ce Pod reste en `ContainerCreating`. Où est l'erreur ?",
+    c: `spec:
+  containers:
+  - name: smtp
+    image: busybox:1.36
+    command: ["sleep", "3600"]
+    volumeMounts:
+    - { name: smtp, mountPath: /etc/smtp }
+  volumes:
+  - name: smtp
+    secret:
+      secretName: fidelite-smpt`,
+    o: ["Le Secret s'appelle `fidelite-smtp` : faute de frappe dans `secretName`", "Il faut `name` au lieu de `secretName`", "Un Secret ne peut pas être monté en volume", "Il manque `defaultMode`"],
+    x: ["Juste : l'événement « MountVolume.SetUp failed … secret \"fidelite-smpt\" not found » le dit.", "Faux : `secretName` est le bon champ pour un volume Secret.", "Faux : c'est un usage courant.", "Faux : facultatif."],
+    e: "Volume absent = ContainerCreating ; variable absente = CreateContainerConfigError.", p: "02-consommer-des-secrets" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-4.8", qs: [
+  { t: "yaml",
+    q: "Pourquoi ce manifeste est-il refusé ?",
+    c: `spec:
+  securityContext:
+    runAsUser: 10001
+    readOnlyRootFilesystem: true
+  containers:
+  - name: fidelite
+    image: registry.cloudpizza.fr/fidelite:1.1
+    securityContext:
+      fsGroup: 2000`,
+    o: ["`readOnlyRootFilesystem` n'existe qu'au niveau du conteneur, et `fsGroup` qu'au niveau du Pod", "`runAsUser` n'existe qu'au niveau du conteneur", "Il manque `runAsNonRoot`", "Un Pod ne peut pas avoir deux securityContext"],
+    x: ["Juste : les deux champs sont inversés.", "Faux : il existe aux deux niveaux.", "Faux : facultatif (sauf en restricted).", "Faux : les deux niveaux coexistent normalement."],
+    e: "« unknown field \"spec.securityContext.readOnlyRootFilesystem\" ».", p: "01-securitycontext" },
+  { t: "sortie", cl: "sh",
+    q: "Dans un namespace en `enforce: restricted`, que manque-t-il au Pod ?",
+    c: `Error from server (Forbidden): pods "vitrine" is forbidden: violates PodSecurity "restricted:latest":
+unrestricted capabilities (container "nginx" must set securityContext.capabilities.drop=["ALL"]),
+seccompProfile (pod or container "nginx" must set securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")`,
+    k: 2,
+    o: ["`capabilities: {drop: [\"ALL\"]}` dans le conteneur", "`seccompProfile: {type: RuntimeDefault}` (Pod ou conteneur)", "`privileged: false`", "`readOnlyRootFilesystem: true`"],
+    x: ["Juste : première violation listée.", "Juste : deuxième violation listée.", "Faux : `false` est déjà la valeur par défaut, non citée.", "Faux : non exigé par restricted."],
+    e: "Le message liste exactement ce qu'il faut ajouter.", p: "02-capabilities-et-pod-security" }
+]});
+
+/* ---------- Domaine 2 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "ckad-2.1", qs: [
+  { t: "yaml",
+    q: "Le canary ne reçoit jamais de trafic. Pourquoi ?",
+    c: `# Service
+spec:
+  selector: { app: fidelite }
+---
+# Deployment fidelite-canary
+spec:
+  selector:
+    matchLabels: { app: fidelite-canary }
+  template:
+    metadata:
+      labels: { app: fidelite-canary }`,
+    o: ["Les Pods canary portent `app=fidelite-canary`, pas `app=fidelite` : le Service ne les sélectionne pas", "Un canary doit avoir 0 réplica", "Le Service doit avoir deux selectors", "Il faut un Ingress"],
+    x: ["Juste : il faut `app: fidelite` + un label distinct (`track: canary`).", "Faux : il aurait alors zéro Pod.", "Faux : un Service a un seul selector.", "Faux : le Service suffit pour répartir."],
+    e: "C'est le label par défaut de `kubectl create deployment fidelite-canary` : il faut le modifier.", p: "02-canary" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-2.2", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Que s'est-il passé ?",
+    c: `$ kubectl rollout status deploy/fidelite -n fidelite
+Waiting for deployment "fidelite" rollout to finish: 1 out of 4 new replicas have been updated...
+error: deployment "fidelite" exceeded its progress deadline
+$ kubectl get pods -l app=fidelite -n fidelite
+NAME                         READY   STATUS             RESTARTS      AGE
+fidelite-5c8d7b9f6-4dmx2     1/1     Running            0             2d
+fidelite-5c8d7b9f6-8kfp1     1/1     Running            0             2d
+fidelite-5c8d7b9f6-qz2rt     1/1     Running            0             2d
+fidelite-5c8d7b9f6-w9h2c     1/1     Running            0             2d
+fidelite-7f6e5d4c3-zz9q1     0/1     CrashLoopBackOff   6 (40s ago)   10m`,
+    o: ["La nouvelle version plante ; le rollout a dépassé `progressDeadlineSeconds`, les anciens Pods servent toujours les clients : faire `rollout undo` et lire les logs du nouveau Pod", "Les anciens Pods sont en panne", "Le rollout est terminé avec succès", "Kubernetes est revenu tout seul à l'ancienne version"],
+    x: ["Juste : l'échec est signalé mais pas corrigé automatiquement.", "Faux : ils sont tous Running et prêts.", "Faux : « exceeded its progress deadline ».", "Faux : aucun rollback automatique."],
+    e: "`kubectl logs <nouveau-pod> --previous` pour la cause.", p: "01-le-rolling-update-en-detail" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-2.3", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Que montre cet historique ?",
+    c: `$ helm history fidelite-lyon -n lyon
+REVISION  UPDATED                   STATUS      CHART           APP VERSION  DESCRIPTION
+1         Mon Nov 16 09:12:01 2026  superseded  fidelite-1.4.0  1.1          Install complete
+2         Wed Nov 18 14:40:22 2026  failed      fidelite-1.5.0  1.2          Upgrade "fidelite-lyon" failed: context deadline exceeded
+3         Wed Nov 18 14:52:10 2026  deployed    fidelite-1.4.0  1.1          Rollback to 1`,
+    o: ["L'upgrade en 1.5.0 a échoué, et un rollback vers la révision 1 tourne maintenant (révision 3)", "La release a été réinstallée trois fois", "La version 1.5.0 est en production", "La révision 1 a été supprimée"],
+    x: ["Juste : « Rollback to 1 » crée la révision 3 avec le chart 1.4.0.", "Faux : une installation, un upgrade, un rollback.", "Faux : la révision deployed utilise 1.4.0.", "Faux : elle est toujours listée (superseded)."],
+    e: "« context deadline exceeded » : souvent `--wait` avec des Pods qui ne deviennent jamais prêts.", p: "03-mettre-a-jour-et-revenir" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-2.4", qs: [
+  { t: "yaml", cf: "overlays/prod/kustomization.yaml",
+    q: "Quel nom aura le Deployment `fidelite` de la base une fois cet overlay appliqué, et dans quel namespace ?",
+    c: `resources:
+- ../../base
+namespace: fidelite
+namePrefix: prod-
+nameSuffix: -v1`,
+    o: ["`prod-fidelite-v1`, dans le namespace `fidelite`", "`fidelite`, dans `prod`", "`prod-fidelite`, dans `default`", "`fidelite-v1-prod`, dans `fidelite`"],
+    x: ["Juste : préfixe + nom + suffixe, et namespace imposé.", "Faux : le préfixe n'est pas un namespace.", "Faux : le suffixe et le namespace sont appliqués.", "Faux : le préfixe se place devant."],
+    e: "Les références (Service → Deployment, volumes → ConfigMap) sont renommées aussi.", p: "01-base-et-overlays" }
+]});
+
+/* ---------- Domaine 5 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "ckad-5.1", qs: [
+  { t: "yaml",
+    q: "Qui peut joindre les Pods `app=soldes` avec cette politique ?",
+    c: `spec:
+  podSelector:
+    matchLabels: { app: soldes }
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: cloudpizza }
+    - podSelector:
+        matchLabels: { app: fidelite }
+    ports:
+    - { protocol: TCP, port: 6379 }`,
+    o: ["Tous les Pods du namespace `cloudpizza`, OU les Pods `app=fidelite` du namespace de la politique, sur le port 6379", "Seulement les Pods `app=fidelite` du namespace `cloudpizza`", "Personne", "Tout le cluster sur le port 6379"],
+    x: ["Juste : deux éléments dans `from` = deux sources indépendantes.", "Faux : ce serait le cas sans le second tiret (même élément).", "Faux : deux sources sont autorisées.", "Faux : seules ces deux sources."],
+    e: "Si Inès voulait « fidelite de cloudpizza », il fallait un seul élément.", p: "01-ecrire-une-networkpolicy" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-5.2", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Le Service `vitrine` ne répond pas. Que montre cette sortie ?",
+    c: `$ kubectl describe svc vitrine -n fidelite
+Name:              vitrine
+Selector:          app=vitrine,version=v1
+Type:              ClusterIP
+Port:              http  80/TCP
+TargetPort:        8080/TCP
+Endpoints:
+$ kubectl get pods -n fidelite -l app=vitrine --show-labels
+NAME                          READY   STATUS    LABELS
+vitrine-v2-6d8f7b9c4-k2x9p    1/1     Running   app=vitrine,version=v2,pod-template-hash=6d8f7b9c4
+vitrine-v2-6d8f7b9c4-r7q2m    1/1     Running   app=vitrine,version=v2,pod-template-hash=6d8f7b9c4`,
+    o: ["Le selector vise `version=v1`, mais seuls des Pods `version=v2` tournent : aucun endpoint", "Le targetPort est faux", "Les Pods ne sont pas prêts", "Le Service doit être de type NodePort"],
+    x: ["Juste : après la suppression de v1, il fallait basculer le selector sur v2.", "Faux : on n'en sait rien tant qu'il n'y a pas d'endpoint.", "Faux : 1/1 Running.", "Faux : sans rapport."],
+    e: "Endpoints vide = commencer par le selector.", p: "03-depanner-un-service" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-5.3", qs: [
+  { t: "yaml",
+    q: "Cet Ingress renvoie 503. Où est l'erreur, sachant que le Service `fidelite` expose le port 80 vers le targetPort 8080 ?",
+    c: `spec:
+  ingressClassName: traefik
+  rules:
+  - host: fidelite.cloudpizza.fr
+    http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: fidelite
+            port: { number: 8080 }`,
+    o: ["Le backend vise le port 8080 du Service, qui n'existe pas : il faut 80", "`pathType` doit être Exact", "Il manque le bloc tls", "La classe doit être nginx"],
+    x: ["Juste : un Ingress parle au Service, sur un port du Service.", "Faux : Prefix convient.", "Faux : sans TLS, ça marcherait en HTTP.", "Faux : la classe dépend du contrôleur installé (ici Traefik)."],
+    e: "`kubectl describe ingress` affiche une erreur sur ce backend.", p: "01-regles-ingress" }
+]});
+
+/* ---------- Domaine 3 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "ckad-3.1", qs: [
+  { t: "yaml",
+    q: "Ce manifeste est refusé par un cluster récent. Pourquoi ?",
+    c: `apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: fidelite
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: fidelite }
+  minReplicas: 2
+  maxReplicas: 8
+  targetCPUUtilizationPercentage: 70`,
+    o: ["`targetCPUUtilizationPercentage` n'existe qu'en `autoscaling/v1` ; en v2, on utilise `metrics`", "`autoscaling/v2` n'existe pas", "Il manque `namespace`", "`minReplicas` doit être 1"],
+    x: ["Juste : en v2, `metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}]`.", "Faux : c'est la version stable actuelle.", "Faux : celui du contexte est utilisé.", "Faux : 2 est valide."],
+    e: "Changer l'apiVersion sans adapter les champs : erreur classique de migration.", p: "02-migrer-un-manifeste" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-3.2", qs: [
+  { t: "yaml",
+    q: "Quand redis tombe, tous les Pods `fidelite` redémarrent en boucle. Quel est le problème de ces probes ?",
+    c: `livenessProbe:
+  httpGet: { path: /sante-complete, port: 8080 }   # vérifie aussi redis et postgres
+  periodSeconds: 10
+readinessProbe:
+  tcpSocket: { port: 8080 }`,
+    o: ["La liveness vérifie les dépendances : elle devrait vérifier seulement le processus, et le test des dépendances aller dans la readiness", "La readiness devrait être en httpGet sur le même chemin que la liveness", "Il manque `initialDelaySeconds`", "`tcpSocket` n'est pas supporté"],
+    x: ["Juste : redémarrer ne répare pas redis ; il faut seulement sortir du trafic.", "Faux : on inverserait le problème à moitié ; la liveness resterait fausse.", "Faux : le problème n'est pas au démarrage.", "Faux : il l'est."],
+    e: "Liveness = « suis-je bloqué ? » ; readiness = « puis-je servir ? ».", p: "01-les-trois-probes" },
+  { t: "sortie", cl: "sh",
+    q: "Que montre cette sortie ?",
+    c: `$ kubectl describe pod import-historique -n fidelite | tail -4
+  Warning  Unhealthy  2m (x6 over 4m)  kubelet  Liveness probe failed: Get "http://10.244.3.4:8080/vivant": dial tcp 10.244.3.4:8080: connect: connection refused
+  Normal   Killing    2m (x2 over 4m)  kubelet  Container import failed liveness probe, will be restarted
+$ kubectl logs import-historique -n fidelite --previous | tail -1
+INFO chargement de l'historique… 61 %`,
+    o: ["L'application est tuée par la liveness avant la fin de son démarrage : ajouter une startupProbe", "L'application plante sur une erreur", "Le port 8080 est bloqué par une NetworkPolicy", "L'image est introuvable"],
+    x: ["Juste : elle n'écoute pas encore (chargement à 61 %), et la liveness la redémarre.", "Faux : les logs montrent un chargement normal, interrompu.", "Faux : le kubelet sonde depuis le node, pas soumis aux mêmes règles ; et « refused » = rien n'écoute.", "Faux : le conteneur a tourné."],
+    e: "startupProbe avec failureThreshold × periodSeconds ≥ temps de démarrage.", p: "02-regler-ses-probes" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-3.3", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Quelle commande a produit cette sortie ?",
+    c: `POD                   NODE   RESTARTS
+fidelite-7d9f-4kz2p   w1     0
+fidelite-7d9f-r7q2m   w2     4
+campagnes-5f8c-x8b3r  w2     0`,
+    o: ["`kubectl get pods -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,RESTARTS:.status.containerStatuses[0].restartCount`", "`kubectl get pods -o wide`", "`kubectl top pods`", "`kubectl get pods --show-labels`"],
+    x: ["Juste : trois colonnes choisies, avec leurs titres.", "Faux : `-o wide` affiche bien plus de colonnes (READY, STATUS, IP…).", "Faux : CPU et mémoire.", "Faux : affiche les labels."],
+    e: "Les titres de colonnes sont ceux donnés avant les deux-points.", p: "01-surveiller-au-clavier" }
+]});
+(window.KQB = window.KQB || []).push({ bank: "ckad-3.5", qs: [
+  { t: "sortie", cl: "sh",
+    q: "Quel est le diagnostic ?",
+    c: `$ kubectl get pod rapports-28911-abcde -n fidelite
+NAME                   READY   STATUS    RESTARTS   AGE
+rapports-28911-abcde   0/1     Pending   0          12m
+$ kubectl describe pod rapports-28911-abcde -n fidelite | tail -2
+  Warning  FailedScheduling  default-scheduler  0/3 nodes are available: persistentvolumeclaim "rapports-data" not found.
+  preemption: 0/3 nodes are available: 3 Preemption is not helpful for scheduling.`,
+    o: ["Le Pod référence un PVC `rapports-data` qui n'existe pas dans le namespace", "Les nodes manquent de mémoire", "L'image est introuvable", "Le CronJob est suspendu"],
+    x: ["Juste : créer le PVC (ou corriger son nom dans le manifeste).", "Faux : le message parle du PVC.", "Faux : on n'en est pas au téléchargement.", "Faux : le Pod a bien été créé."],
+    e: "Pending : toujours lire FailedScheduling.", p: "01-la-methode" }
+]});

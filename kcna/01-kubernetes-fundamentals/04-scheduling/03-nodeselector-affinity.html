@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nodeSelector et affinity · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/04-scheduling/03-nodeselector-affinity"></script>
+</head>
+<body>
+<main class="content">
+<h1>nodeSelector et affinity</h1>
+<p class="lead">Parfois on veut orienter le scheduler : « ce Pod sur un node avec SSD », « ces deux Pods ensemble », « surtout pas deux copies sur la même machine ».</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade constate deux problèmes :</p>
+<ul>
+<li>La base <code>postgres</code> tourne sur un node aux disques lents, alors que deux nodes ont des SSD.</li>
+<li>Les 3 copies de <code>commandes</code> ont toutes atterri sur le <strong>même node</strong>. Si ce node tombe, plus aucune commande ne passe.</li>
+</ul>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois outils, du plus simple au plus fin</span>
+<ul>
+<li><strong>nodeSelector</strong> : « uniquement sur les nodes qui ont <em>ce</em> label ». Simple et strict.</li>
+<li><strong>Node affinity</strong> : la même idée, en plus expressive. Les règles peuvent être <strong>obligatoires</strong> (<code>required…</code>) ou de simples <strong>préférences</strong> (<code>preferred…</code>), avec des opérateurs (<code>In</code>, <code>NotIn</code>, <code>Exists</code>…).</li>
+<li><strong>Pod affinity / anti-affinity</strong> : placer un Pod <strong>près de</strong> (ou <strong>loin de</strong>) d'autres Pods, selon leurs labels. Par exemple : « pas deux copies de <code>commandes</code> sur le même node ».</li>
+</ul>
+</div>
+
+<h2>🔍 Exemple 1 : nodeSelector</h2>
+<pre><code class="sh">
+$ kubectl label node w3 disque=ssd       # on étiquette les nodes équipés de SSD
+$ kubectl label node w4 disque=ssd
+</code></pre>
+<pre><code class="yaml">
+spec:
+  nodeSelector:
+    disque: ssd                # le Pod ne peut aller QUE sur un node avec ce label
+  containers:
+  - name: postgres
+    image: postgres:17
+</code></pre>
+
+<h2>🔍 Exemple 2 : node affinity (obligatoire + préférence)</h2>
+<pre><code class="yaml">
+spec:
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:      # OBLIGATOIRE
+        nodeSelectorTerms:
+        - matchExpressions:
+          - key: disque
+            operator: In
+            values: ["ssd", "nvme"]
+      preferredDuringSchedulingIgnoredDuringExecution:     # PRÉFÉRENCE (bonus au score)
+      - weight: 50
+        preference:
+          matchExpressions:
+          - key: topology.kubernetes.io/zone
+            operator: In
+            values: ["paris-a"]
+</code></pre>
+<p>Le nom est long, mais il se lit bien : « obligatoire au moment du placement, ignoré pendant l'exécution ». Si l'on retire plus tard le label du node, le Pod déjà placé <strong>reste</strong>.</p>
+
+<h2>🔍 Exemple 3 : pod anti-affinity (répartir les copies)</h2>
+<pre><code class="yaml">
+spec:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app: commandes                     # « loin des Pods app=commandes »…
+        topologyKey: kubernetes.io/hostname    # …c'est-à-dire jamais sur le même node
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Anti-affinité répartissant les Pods">
+  <text class="t tb tr" x="170" y="22">Sans anti-affinité</text>
+  <rect class="rd" x="30" y="40" width="130" height="140" rx="10"/><text class="t" x="95" y="62">w1 💥</text>
+  <rect class="pd" x="45" y="75" width="100" height="26" rx="5"/><text class="t ts" x="95" y="93">commandes</text>
+  <rect class="pd" x="45" y="107" width="100" height="26" rx="5"/><text class="t ts" x="95" y="125">commandes</text>
+  <rect class="pd" x="45" y="139" width="100" height="26" rx="5"/><text class="t ts" x="95" y="157">commandes</text>
+  <rect class="nd" x="180" y="40" width="130" height="140" rx="10"/><text class="t" x="245" y="62">w2</text><text class="t ts" x="245" y="110">vide</text>
+  <text class="t tb tg" x="510" y="22">Avec anti-affinité</text>
+  <rect class="nd" x="370" y="40" width="90" height="140" rx="10"/><text class="t" x="415" y="62">w1</text>
+  <rect class="pd" x="378" y="75" width="74" height="26" rx="5"/><text class="t ts" x="415" y="93">cmd</text>
+  <rect class="nd" x="470" y="40" width="90" height="140" rx="10"/><text class="t" x="515" y="62">w2</text>
+  <rect class="pd" x="478" y="75" width="74" height="26" rx="5"/><text class="t ts" x="515" y="93">cmd</text>
+  <rect class="nd" x="570" y="40" width="90" height="140" rx="10"/><text class="t" x="615" y="62">w3</text>
+  <rect class="pd" x="578" y="75" width="74" height="26" rx="5"/><text class="t ts" x="615" y="93">cmd</text>
+  <text class="t ts" x="515" y="200">un node tombe → 2 copies sur 3 restent</text>
+</svg>
+<figcaption>L'anti-affinité (ou les <code>topologySpreadConstraints</code>) évite de mettre tous ses œufs dans le même panier.</figcaption>
+</figure>
+
+<p>Le <code>topologyKey</code> définit la « zone » à respecter : <code>kubernetes.io/hostname</code> (le node), <code>topology.kubernetes.io/zone</code> (la zone de disponibilité du cloud)… Pour répartir équitablement, on utilise aussi les <strong><code>topologySpreadConstraints</code></strong>.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>nodeSelector et affinity s'appuient sur les labels des nodes</strong> : sans le label, le Pod reste <code>Pending</code>.</li>
+<li><strong><code>required</code> = obligatoire</strong> (sinon Pending), <strong><code>preferred</code> = bonus</strong> au score (le Pod est placé quand même).</li>
+<li><strong>Node affinity</strong> regarde les labels des <em>nodes</em>. <strong>Pod affinity</strong> regarde les labels des <em>autres Pods</em>.</li>
+<li>Ces règles <strong>attirent</strong> un Pod vers des nodes. Pour <strong>repousser</strong> les Pods d'un node, on utilise les taints (page suivante).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>nodeSelector</strong> : simple égalité de labels sur les nodes.</li>
+<li><strong>Node affinity</strong> : expressive, <code>required</code> (obligatoire) ou <code>preferred</code> (préférence).</li>
+<li><strong>Pod (anti-)affinity</strong> : placer près de ou loin d'autres Pods, selon un <code>topologyKey</code>.</li>
+<li>L'anti-affinité et les <code>topologySpreadConstraints</code> améliorent la <strong>haute disponibilité</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Encore et toujours les <strong>labels</strong> <span class="spiral">🔁 Administration</span>, cette fois posés sur les nodes. Ici, c'est le Pod qui choisit le node. Et si c'est le <strong>node</strong> qui veut choisir ses Pods ? Page suivante : <strong>taints et tolerations</strong>.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DNS et endpoints · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/05-services-and-networking/02-services/02-dns-et-endpoints"></script>
+</head>
+<body>
+<main class="content">
+<h1>DNS et endpoints</h1>
+<p class="lead">Les clients trouvent le Service par son nom DNS ; le Service trouve ses Pods grâce aux EndpointSlices, mises à jour en continu à partir du selector et de l'état Ready.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p><code>commandes</code> (namespace <code>cloudpizza</code>) appelle <code>http://fidelite</code> : « Name or service not known ». Nora : « Pourtant le Service existe ! » Malik : « Dans le namespace <code>fidelite</code>. Depuis un autre namespace, il faut <code>fidelite.fidelite</code>. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un nom, une liste d'adresses</span>
+<ul>
+<li>Nom complet : <code>&lt;service&gt;.&lt;namespace&gt;.svc.cluster.local</code>. Le nom court marche seulement dans le même namespace ; <code>&lt;service&gt;.&lt;namespace&gt;</code> marche partout.</li>
+<li>Service headless (<code>clusterIP: None</code>) : le DNS renvoie directement les IP des Pods ; avec un StatefulSet, chaque Pod a son nom.</li>
+<li><strong>EndpointSlices</strong> : la liste des IP et ports des Pods prêts derrière un Service (label <code>kubernetes.io/service-name</code>). L'ancienne API <code>Endpoints</code> est dépréciée depuis Kubernetes 1.33.</li>
+<li>Aucune adresse dans la slice = selector qui ne trouve rien, ou Pods pas prêts.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="DNS, Service, EndpointSlice">
+  <rect class="b" x="10" y="50" width="140" height="50" rx="8"/><text class="t ts" x="80" y="71">client</text><text class="t ts tm" x="80" y="88">fidelite.fidelite</text>
+  <rect class="pu" x="180" y="10" width="140" height="40" rx="8"/><text class="t ts" x="250" y="35">CoreDNS</text>
+  <rect class="cp" x="180" y="95" width="140" height="44" rx="8"/><text class="t ts" x="250" y="114">Service</text><text class="t ts tm" x="250" y="130">10.96.120.7:80</text>
+  <rect class="nd" x="360" y="95" width="150" height="44" rx="8"/><text class="t ts" x="435" y="114">EndpointSlice</text><text class="t ts" x="435" y="130">IP des Pods Ready</text>
+  <rect class="pd" x="550" y="95" width="120" height="44" rx="8"/><text class="t ts" x="610" y="121">Pods :8080</text>
+  <path class="ln" d="M120,50 L180,35"/><path class="ln" d="M150,85 L177,110"/><path class="ln" d="M320,117 H357"/><path class="ln" d="M510,117 H547"/>
+</svg>
+<figcaption>Le DNS donne l'IP du Service ; kube-proxy envoie vers une des adresses de l'EndpointSlice.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k run dns --rm -it --image=busybox:1.36 -n cloudpizza -- nslookup fidelite.fidelite
+Name:   fidelite.fidelite.svc.cluster.local
+Address: 10.96.120.7
+$ k get endpointslices -n fidelite -l kubernetes.io/service-name=fidelite
+NAME             ADDRESSTYPE   PORTS   ENDPOINTS                          AGE
+fidelite-x7k2q   IPv4          8080    10.244.1.15,10.244.2.8,10.244.3.4  3h
+$ k describe svc fidelite -n fidelite | grep -i endpoints
+Endpoints:         10.244.1.15:8080,10.244.2.8:8080,10.244.3.4:8080
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k get pods -l app=fidelite -n fidelite -o wide        # comparer avec les IP de la slice
+$ k get svc fidelite -n fidelite -o jsonpath='{.spec.selector}'
+$ k get pods -n fidelite -l "$(k get svc fidelite -n fidelite -o jsonpath='{.spec.selector}' | tr -d '{}"' | tr ':' '=')"
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (3 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite</div>
+<p>Écris dans <code>/opt/course/20/dns.txt</code> le nom DNS complet du Service <code>soldes</code> du namespace <code>fidelite</code>, et dans <code>/opt/course/20/ips.txt</code> les IP des Pods qui sont derrière lui.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ echo "soldes.fidelite.svc.cluster.local" &gt; /opt/course/20/dns.txt
+$ k get endpointslices -n fidelite -l kubernetes.io/service-name=soldes \
+    -o jsonpath='{.items[*].endpoints[*].addresses[*]}' &gt; /opt/course/20/ips.txt
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Nom court depuis un autre namespace : NXDOMAIN.</li>
+<li>Un <code>ping</code> vers l'IP d'un Service ne répond pas : ce n'est pas une machine, seuls les ports déclarés sont traduits.</li>
+<li>Pods Running mais pas Ready : absents de la slice (ou marqués non prêts).</li>
+<li><code>kubectl get endpoints</code> fonctionne encore, avec un avertissement de dépréciation.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>service.namespace.svc.cluster.local</code>.</li>
+<li>EndpointSlices = les Pods prêts derrière le Service.</li>
+<li>Slice vide → selector ou readiness.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le DNS du cluster : <span class="spiral">🔁 KCNA (DNS)</span>. Page suivante : une méthode complète pour réparer un Service qui ne répond pas.</p></div>
+</main>
+</body>
+</html>

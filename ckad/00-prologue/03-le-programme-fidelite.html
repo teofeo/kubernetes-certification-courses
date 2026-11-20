@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le programme fidélité de CloudPizza · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/00-prologue/03-le-programme-fidelite"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Prologue</span></div>
+<h1>Le programme fidélité de CloudPizza</h1>
+<p class="lead">Bruno veut récompenser ses clients fidèles. Malik et Nora vont construire le service <code>fidelite</code> de A à Z : c'est le fil rouge de toute la CKAD.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Lundi, réunion d'équipe</span>
+<div class="dialog">
+<p><b>Bruno :</b> Dix pizzas achetées, la onzième offerte. Et des points bonus le mardi, le jour le plus calme.</p>
+<p><b>Sofia :</b> Ce sera un nouveau service, <code>fidelite</code>. Malik, il est à toi, de l'image jusqu'à la prod. Nora t'accompagne.</p>
+<p><b>Inès :</b> Il manipulera des données personnelles. Je relirai tout ce qui touche aux Secrets, aux droits et au réseau.</p>
+<p><b>Jade :</b> Et vous le livrez comme les autres : par le dépôt Git, avec Argo CD. Les franchises le voudront aussi, alors pensez à un chart Helm.</p>
+<p><b>Nora :</b> Donc on doit tout savoir faire nous-mêmes ?</p>
+<p><b>Malik :</b> Exactement. C'est ça, être développeur sur Kubernetes. Et c'est ce que vérifie la CKAD.</p>
+</div></div>
+
+<h2>🗺️ Le schéma : le service fidelite dans CloudPizza</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 280" role="img" aria-label="Architecture du service fidelite">
+  <rect class="b" x="10" y="20" width="120" height="44" rx="8"/><text class="t" x="70" y="47">📱 app mobile</text>
+  <rect class="pu" x="170" y="20" width="140" height="44" rx="8"/><text class="t tb" x="240" y="40">Ingress</text><text class="t ts" x="240" y="56">fidelite.cloudpizza.fr</text>
+  <rect class="b" x="10" y="110" width="120" height="44" rx="8"/><text class="t" x="70" y="137">commandes</text>
+  <rect class="zone" x="160" y="90" width="300" height="175" rx="12"/><text class="ts" x="172" y="108">Pod fidelite (Deployment, 3 réplicas)</text>
+  <rect class="gr" x="175" y="118" width="130" height="40" rx="6"/><text class="t ts" x="240" y="135">init : migrer-schema</text><text class="t ts" x="240" y="150">(avant le démarrage)</text>
+  <rect class="pd" x="175" y="168" width="130" height="44" rx="6"/><text class="t tb" x="240" y="195">fidelite :8080</text>
+  <rect class="nd" x="315" y="168" width="130" height="44" rx="6"/><text class="t ts" x="380" y="186">sidecar</text><text class="t ts" x="380" y="202">envoi des logs</text>
+  <rect class="gr" x="175" y="222" width="270" height="32" rx="6"/><text class="t ts" x="310" y="243">volumes : config (ConfigMap), secret, emptyDir</text>
+  <rect class="cp" x="520" y="110" width="150" height="44" rx="8"/><text class="t" x="595" y="137">postgres (base fidelite)</text>
+  <rect class="cp" x="520" y="170" width="150" height="44" rx="8"/><text class="t" x="595" y="197">redis (soldes en cache)</text>
+  <rect class="rd" x="520" y="20" width="150" height="56" rx="8"/><text class="t tb" x="595" y="44">CronJob</text><text class="t ts" x="595" y="62">expiration des points, 3 h</text>
+  <path class="ln" d="M130,42 H167"/><path class="ln" d="M240,64 V115"/><path class="ln" d="M130,132 H172"/>
+  <path class="ln" d="M305,190 C420,190 440,140 517,132"/><path class="ln" d="M445,190 H517"/><path class="lnd" d="M595,76 V107"/>
+</svg>
+<figcaption>Un Pod à trois conteneurs, deux dépendances, un CronJob, un Ingress : presque tout le programme de la CKAD.</figcaption>
+</figure>
+
+<h2>Ce que l'équipe va vivre dans la CKAD</h2>
+<div class="table-wrap"><table>
+<tr><th>Domaine</th><th>L'histoire</th></tr>
+<tr><td>1 · Design and Build</td><td>Écrire le Dockerfile de <code>fidelite</code>, choisir Deployment et CronJob, ajouter l'init container de migration et le sidecar de logs, gérer les volumes.</td></tr>
+<tr><td>4 · Environment, Configuration and Security</td><td>Configuration par ConfigMap, mot de passe par Secret, requests et limits, ServiceAccount dédié, securityContext exigé par Inès, et une CRD pour les campagnes de points.</td></tr>
+<tr><td>2 · Deployment</td><td>Les versions 1.1 et 2.0 : rolling update, canary, blue/green. Un chart Helm pour les franchises, Kustomize pour la recette.</td></tr>
+<tr><td>5 · Services and Networking</td><td>Un Service interne, un Ingress pour l'application mobile, des NetworkPolicies pour protéger les données des clients.</td></tr>
+<tr><td>3 · Observability and Maintenance</td><td>Probes, logs, surveillance au clavier, migration d'une API dépréciée, et les premières pannes à déboguer.</td></tr>
+</table></div>
+
+<div class="box idea"><span class="box-title">💡 Le dépôt suit l'histoire</span>
+<p>À la fin de la CKAD, le <a href="../../cloudpizza/depot.html">dépôt Git de CloudPizza</a> aura une troisième étape, « Fin de la CKAD », avec tous les fichiers du service <code>fidelite</code>. Les <a href="../../cloudpizza/enquetes.html">enquêtes interactives</a> ont aussi un nouveau chapitre CKAD.</p></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Le fil rouge : le service <code>fidelite</code>, dans le namespace <code>fidelite</code>.</li>
+<li>Malik écrit, Nora apprend (et pose les questions), Inès relit la sécurité, Jade garde la plateforme.</li>
+<li>Image <code>registry.cloudpizza.fr/fidelite</code>, port 8080, base <code>fidelite</code> dans postgres, cache redis.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Première étape : transformer le code de Nora en image de conteneur propre. On y applique tout ce que la KCSA a dit sur les <span class="spiral">🔁 images sûres</span>.</p></div>
+</main>
+</body>
+</html>

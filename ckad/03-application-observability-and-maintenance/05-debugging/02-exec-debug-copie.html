@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>exec, debug et copie de Pod · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/05-debugging/02-exec-debug-copie"></script>
+</head>
+<body>
+<main class="content">
+<h1>exec, debug et copie de Pod</h1>
+<p class="lead">Trois façons de regarder « de l'intérieur » : <code>exec</code> dans le conteneur, un conteneur éphémère avec des outils (<code>debug</code>), ou une copie du Pod modifiée pour l'enquête (<code>debug --copy-to</code>).</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p><code>fidelite</code> 1.3 est en distroless : pas de shell. Il plante au démarrage, trop vite pour <code>exec</code>. Malik : « Pour l'image sans shell : un conteneur éphémère. Pour le crash au démarrage : une copie du Pod, avec une autre commande, pour qu'il reste en vie. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois outils</span>
+<ul>
+<li><code>kubectl exec -it pod -c conteneur -- sh</code> : il faut un shell dans l'image et un conteneur qui tourne.</li>
+<li><code>kubectl debug -it pod --image=busybox:1.36 --target=conteneur</code> : ajoute un <strong>conteneur éphémère</strong> au Pod existant, qui partage le réseau et, avec <code>--target</code>, les processus du conteneur visé. Il ne peut pas être retiré ensuite.</li>
+<li><code>kubectl debug pod --copy-to=copie --container=c --image=…</code> ou <code>--set-image</code> ou <code>-- commande</code> : crée une <strong>copie</strong> du Pod, modifiée, pour enquêter sans toucher à l'original.</li>
+<li><code>kubectl debug node/w1 -it --image=busybox:1.36</code> : un Pod sur le node, avec le système de fichiers du node dans <code>/host</code>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="exec, debug éphémère, copie">
+  <rect class="zone" x="10" y="20" width="200" height="130" rx="10"/><text class="ts" x="22" y="38">exec</text>
+  <rect class="pd" x="30" y="55" width="160" height="40" rx="6"/><text class="t ts" x="110" y="80">conteneur (avec shell)</text><text class="t ts" x="110" y="125">entrer dans l'existant</text>
+  <rect class="zone" x="240" y="20" width="200" height="130" rx="10"/><text class="ts" x="252" y="38">debug (éphémère)</text>
+  <rect class="pd" x="255" y="55" width="80" height="40" rx="6"/><text class="t ts" x="295" y="80">app</text>
+  <rect class="nd" x="345" y="55" width="80" height="40" rx="6"/><text class="t ts" x="385" y="73">busybox</text><text class="t ts" x="385" y="88">--target</text><text class="t ts" x="340" y="125">ajouter des outils au Pod</text>
+  <rect class="zone" x="470" y="20" width="200" height="130" rx="10"/><text class="ts" x="482" y="38">debug --copy-to</text>
+  <rect class="gr" x="485" y="55" width="80" height="40" rx="6"/><text class="t ts" x="525" y="80">original</text>
+  <rect class="nd" x="575" y="55" width="80" height="40" rx="6"/><text class="t ts" x="615" y="73">copie</text><text class="t ts" x="615" y="88">modifiée</text><text class="t ts" x="570" y="125">enquêter à part</text>
+</svg>
+<figcaption>Plus l'image est minimale, plus <code>debug</code> devient indispensable.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k exec -it fidelite-7d… -n fidelite -- sh
+error: … exec: "sh": executable file not found in $PATH
+$ k debug -it fidelite-7d… -n fidelite --image=busybox:1.36 --target=fidelite
+/ # ps                           # on voit les processus de fidelite
+/ # wget -qO- localhost:8080/pret
+/ # cat /proc/1/environ | tr '\0' '\n' | grep REDIS
+$ k debug fidelite-7d… -n fidelite --copy-to=fidelite-enquete --container=fidelite \
+    --image=busybox:1.36 -- sleep 3600       # la copie reste en vie : on peut l'explorer
+$ k exec -it fidelite-enquete -n fidelite -- sh
+$ k delete pod fidelite-enquete -n fidelite   # nettoyer après l'enquête
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k exec deploy/fidelite -n fidelite -- env | sort        # une commande, sans shell interactif
+$ k cp fidelite/fidelite-7d…:/tmp/rapport.txt ./rapport.txt -c fidelite   # copier un fichier (tar requis)
+$ k debug node/w1 -it --image=busybox:1.36                # puis : chroot /host
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Pod <code>bonus-distroless</code> n'a pas de shell. Ajoute-lui un conteneur éphémère (image <code>busybox:1.36</code>) qui cible son conteneur <code>bonus</code>, et écris dans <code>/opt/course/27/env.txt</code> la valeur de la variable <code>BONUS_MODE</code> du processus de l'application.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k debug -it bonus-distroless -n fidelite --image=busybox:1.36 --target=bonus -- sh
+/ # cat /proc/1/environ | tr '\0' '\n' | grep BONUS_MODE
+BONUS_MODE=double
+/ # exit
+$ echo "double" &gt; /opt/course/27/env.txt
+</code></pre>
+<p>Avec <code>--target</code>, le PID 1 visible est le processus de l'application.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>exec</code> dans un conteneur qui redémarre en boucle : il disparaît sous tes doigts. Utiliser une copie.</li>
+<li>Oublier <code>--target</code> : on ne voit pas les processus de l'application.</li>
+<li>Un conteneur éphémère ne se supprime pas : il reste dans la définition du Pod jusqu'à sa suppression.</li>
+<li>Oublier de supprimer les copies de Pods après l'enquête.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>exec</code> (shell requis), <code>debug --image --target</code> (éphémère), <code>debug --copy-to</code> (copie modifiée), <code>debug node/</code>.</li>
+<li><code>kubectl cp</code> pour récupérer un fichier.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les conteneurs éphémères : <span class="spiral">🔁 KCNA (kubectl debug)</span>. Dernière page : mettre tout ça en pratique sur les pannes du programme fidélité.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitOps · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/01-application-delivery/02-gitops"></script>
+</head>
+<body>
+<main class="content">
+<h1>GitOps</h1>
+<p class="lead">Git devient la seule source de vérité. Un agent dans le cluster lit le dépôt et fait en sorte que le cluster lui ressemble, en permanence.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un soir, Jade a modifié à la main le nombre de répliques de <code>front</code> pour tenir une charge. Trois semaines plus tard, personne ne sait pourquoi la prod ne correspond plus aux fichiers. Et l'auditeur demande : « Qui a changé quoi, et quand ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Le <strong>GitOps</strong> applique le modèle déclaratif de Kubernetes… à tout le système :</p>
+<ul>
+<li>L'<strong>état désiré</strong> (tous les manifestes) est stocké dans <strong>Git</strong>.</li>
+<li>Un <strong>agent GitOps</strong> tourne dans le cluster. Il <strong>tire</strong> (<em>pull</em>) le contenu du dépôt et <strong>réconcilie</strong> le cluster en continu.</li>
+<li>Pour changer la production, on fait une <strong>pull request</strong> : relue, approuvée, fusionnée. Jamais de <code>kubectl apply</code> à la main.</li>
+<li>Si quelqu'un modifie le cluster directement, l'agent détecte la <strong>dérive</strong> (<em>drift</em>) et la corrige (ou la signale).</li>
+</ul>
+</div>
+
+<div class="box exam"><span class="box-title">🎓 Les 4 principes OpenGitOps</span>
+<ol>
+<li><strong>Déclaratif</strong> : l'état désiré du système est exprimé de façon déclarative.</li>
+<li><strong>Versionné et immuable</strong> : il est stocké de façon versionnée, avec un historique complet.</li>
+<li><strong>Tiré automatiquement</strong> : des agents récupèrent automatiquement l'état désiré depuis la source.</li>
+<li><strong>Réconcilié en continu</strong> : les agents observent l'état réel et le ramènent vers l'état désiré.</li>
+</ol></div>
+
+<h2>🗺️ Le schéma : push ou pull</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 270" role="img" aria-label="Déploiement push classique et GitOps pull">
+  <text class="t tb" x="160" y="22">Push (CI classique)</text>
+  <rect class="cp" x="30" y="45" width="110" height="50" rx="8"/><text class="t" x="85" y="75">CI</text>
+  <rect class="nd" x="200" y="45" width="110" height="50" rx="8"/><text class="t" x="255" y="75">cluster</text>
+  <path class="lnr" d="M140,70 H196"/><text class="t ts tr" x="170" y="115">la CI a les clés</text><text class="t ts tr" x="170" y="131">du cluster ⚠️</text>
+  <text class="t tb" x="510" y="22">Pull (GitOps)</text>
+  <rect class="gr" x="370" y="45" width="110" height="50" rx="8"/><text class="t" x="425" y="68">📁 Git</text><text class="t ts" x="425" y="85">état désiré</text>
+  <rect class="nd" x="530" y="45" width="140" height="160" rx="10"/><text class="t tb" x="600" y="68">cluster</text>
+  <rect class="pu" x="545" y="85" width="110" height="50" rx="8"/><text class="t ts tb" x="600" y="106">agent</text><text class="t ts" x="600" y="122">Argo CD / Flux</text>
+  <rect class="pd" x="545" y="150" width="110" height="40" rx="8"/><text class="t ts" x="600" y="175">applications</text>
+  <path class="lng" d="M545,105 C510,105 500,80 484,75"/><text class="t ts tg" x="505" y="125">pull</text>
+  <path class="ln" d="M600,135 V146"/>
+  <rect class="cp" x="370" y="160" width="110" height="50" rx="8"/><text class="t" x="425" y="185">CI</text><text class="t ts" x="425" y="201">met à jour Git</text>
+  <path class="ln" d="M425,160 V99"/>
+  <text class="t ts" x="340" y="250">En GitOps, rien d'extérieur ne pousse dans le cluster : c'est lui qui vient chercher.</text>
+</svg>
+<figcaption>Le modèle pull réduit les accès au cluster et rend chaque changement traçable dans Git.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : une Application Argo CD</h2>
+<pre><code class="yaml">
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudpizza-prod
+  namespace: argocd
+spec:
+  source:
+    repoURL: https://git.cloudpizza.fr/plateforme/deploiements.git
+    targetRevision: main
+    path: environnements/prod          # le dossier qui décrit la production
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cloudpizza
+  syncPolicy:
+    automated:
+      prune: true                      # supprimer ce qui n'est plus dans Git
+      selfHeal: true                   # corriger toute modification manuelle (drift)
+</code></pre>
+<p>Le flux complet chez CloudPizza : Malik fusionne son code → la CI publie <code>commandes:a1b2c3</code> → la CI (ou un robot) ouvre une pull request qui change le tag dans le dépôt de déploiement → l'équipe la relit et la fusionne → Argo CD voit le changement et met à jour le cluster.</p>
+<p><strong>Revenir en arrière ?</strong> Un simple <code>git revert</code>.</p>
+
+<h2>Les outils</h2>
+<ul>
+<li><strong>Argo CD</strong> : interface web riche, visualisation des applications. Projet gradué de la CNCF.</li>
+<li><strong>Flux</strong> : ensemble de contrôleurs légers, très « Kubernetes natif ». Projet gradué de la CNCF.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>GitOps = pull</strong>, réalisé par un agent dans le cluster. Une CI qui fait <code>kubectl apply</code> n'est pas du GitOps.</li>
+<li><strong>Les Secrets ne vont pas en clair dans Git</strong> : on utilise Sealed Secrets, SOPS, ou External Secrets Operator.</li>
+<li>GitOps ne remplace pas la CI : la CI <strong>construit</strong> les images, le GitOps les <strong>déploie</strong>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Git = <strong>source unique de vérité</strong> de l'état désiré.</li>
+<li>Un <strong>agent dans le cluster tire</strong> et <strong>réconcilie</strong> en continu, et corrige la dérive.</li>
+<li>Principes OpenGitOps : déclaratif, versionné et immuable, tiré automatiquement, réconcilié en continu.</li>
+<li><strong>Argo CD</strong> et <strong>Flux</strong> (gradués à la CNCF).</li>
+<li>Avantages : traçabilité, revue, retour arrière par <code>git revert</code>, moins d'accès directs au cluster.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est la boucle de réconciliation <span class="spiral">🔁 Modèle déclaratif</span>, appliquée entre Git et le cluster. Mais le dépôt doit décrire <em>plusieurs</em> environnements (recette, prod) sans copier-coller 50 fichiers YAML. Page suivante : <strong>Helm et Kustomize</strong>.</p></div>
+</main>
+</body>
+</html>

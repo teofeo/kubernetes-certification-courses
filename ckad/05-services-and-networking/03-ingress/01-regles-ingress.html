@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les règles d'un Ingress · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/05-services-and-networking/03-ingress/01-regles-ingress"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les règles d'un Ingress</h1>
+<p class="lead">Un Ingress route le trafic HTTP venu de l'extérieur vers des Services, selon le nom d'hôte et le chemin. Il ne fait rien seul : un <strong>contrôleur Ingress</strong> l'applique.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>L'application mobile appellera <code>fidelite.cloudpizza.fr/api</code> (le Service <code>fidelite</code>), et la page <code>fidelite.cloudpizza.fr/</code> affichera la vitrine (le Service <code>vitrine</code>). Le cluster a un contrôleur Traefik, classe <code>traefik</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : hôte + chemin → Service:port</span>
+<ul>
+<li><code>ingressClassName</code> : quel contrôleur traite cet Ingress.</li>
+<li><code>rules[].host</code> : le nom d'hôte (facultatif : sans host, toutes les requêtes).</li>
+<li><code>paths[].path</code> + <code>pathType</code> : <code>Prefix</code> (par segments : <code>/api</code> couvre <code>/api/soldes</code>, pas <code>/apiv2</code>), <code>Exact</code>, <code>ImplementationSpecific</code>.</li>
+<li><code>backend.service.name</code> + <code>port.number</code> (ou <code>port.name</code>) : le Service et son <strong>port de Service</strong>.</li>
+<li><code>defaultBackend</code> : pour ce qui ne correspond à aucune règle.</li>
+<li>Le chemin le plus long (le plus précis) l'emporte.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="Ingress avec deux chemins">
+  <rect class="b" x="10" y="55" width="130" height="50" rx="8"/><text class="t ts" x="75" y="76">📱 / 🌐</text><text class="t ts" x="75" y="93">fidelite.cloudpizza.fr</text>
+  <rect class="pu" x="190" y="45" width="180" height="70" rx="8"/><text class="t tb" x="280" y="70">contrôleur Traefik</text><text class="t ts" x="280" y="90">lit l'Ingress fidelite</text>
+  <rect class="cp" x="430" y="20" width="240" height="44" rx="8"/><text class="t ts" x="550" y="39">/api (Prefix)</text><text class="t ts" x="550" y="55">→ Service fidelite:80</text>
+  <rect class="cp" x="430" y="96" width="240" height="44" rx="8"/><text class="t ts" x="550" y="115">/ (Prefix)</text><text class="t ts" x="550" y="131">→ Service vitrine:80</text>
+  <path class="ln" d="M140,80 H187"/><path class="ln" d="M370,70 L427,45"/><path class="ln" d="M370,90 L427,115"/>
+</svg>
+<figcaption><code>/api/soldes</code> va à fidelite (chemin le plus précis) ; tout le reste à vitrine.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fidelite
+  namespace: fidelite
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: fidelite.cloudpizza.fr
+    http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend:
+          service:
+            name: fidelite
+            port: { number: 80 }
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: vitrine
+            port: { number: 80 }
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : kubectl create ingress</span>
+<pre><code class="sh">
+$ k create ingress fidelite -n fidelite --class=traefik \
+    --rule="fidelite.cloudpizza.fr/api*=fidelite:80" \
+    --rule="fidelite.cloudpizza.fr/*=vitrine:80"
+# chemin terminé par * → pathType Prefix ; sans * → Exact
+$ k get ingress -n fidelite
+$ curl -H "Host: fidelite.cloudpizza.fr" http://&lt;IP du contrôleur&gt;/api/sante
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (7 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée l'Ingress <code>campagnes</code> (classe <code>traefik</code>) : les requêtes vers <code>promo.cloudpizza.fr</code> dont le chemin commence par <code>/campagnes</code> vont au Service <code>campagnes</code>, port 9090. Le chemin exact <code>/sante</code> va au Service <code>fidelite</code>, port 80.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create ingress campagnes -n fidelite --class=traefik \
+    --rule="promo.cloudpizza.fr/campagnes*=campagnes:9090" \
+    --rule="promo.cloudpizza.fr/sante=fidelite:80"
+$ k describe ingress campagnes -n fidelite
+</code></pre>
+<pre><code class="yaml">
+  rules:
+  - host: promo.cloudpizza.fr
+    http:
+      paths:
+      - path: /campagnes
+        pathType: Prefix
+        backend: { service: { name: campagnes, port: { number: 9090 } } }
+      - path: /sante
+        pathType: Exact
+        backend: { service: { name: fidelite, port: { number: 80 } } }
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Mettre le port du conteneur (8080) au lieu du port du Service (80).</li>
+<li>Oublier <code>ingressClassName</code> quand il n'y a pas de classe par défaut : l'Ingress n'est traité par personne.</li>
+<li>Service dans un autre namespace : un Ingress ne référence que des Services de son namespace.</li>
+<li><code>Prefix</code> sur <code>/api</code> ne couvre pas <code>/apiv2</code> (correspondance par segments).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>ingressClassName, rules (host, paths : path, pathType, backend service name/port).</li>
+<li><code>kubectl create ingress --rule="host/chemin*=service:port"</code>.</li>
+<li>Port du <strong>Service</strong>, Service du <strong>même namespace</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ingress et Gateway API ont été comparés en <span class="spiral">🔁 KCNA</span> ; CloudPizza utilise une HTTPRoute pour le site principal. Page suivante : HTTPS, classes et dépannage.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réseau plat, CNI et chiffrement · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/09-container-networking/01-reseau-plat-cni-chiffrement"></script>
+</head>
+<body>
+<main class="content">
+<h1>Réseau plat, CNI et chiffrement</h1>
+<p class="lead">Le modèle réseau de Kubernetes est volontairement <strong>plat</strong> : tout Pod peut joindre tout Pod. C'est simple pour les applications… et pour les attaquants. La sécurité vient du <strong>CNI</strong> choisi et de ce qu'on y active.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza utilisait Flannel. Jade avait écrit des NetworkPolicies… qui n'avaient jamais rien bloqué : Flannel ne les applique pas. Et le trafic entre nodes circulait en clair dans le réseau du datacenter.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois questions à poser à son CNI</span>
+<ol>
+<li><strong>Applique-t-il les NetworkPolicies ?</strong> Calico, Cilium, Antrea, Weave : oui. Flannel seul : non.</li>
+<li><strong>Chiffre-t-il le trafic entre nodes ?</strong> Cilium et Calico proposent <strong>WireGuard</strong> (ou IPsec) de façon transparente.</li>
+<li><strong>Que propose-t-il en plus ?</strong> Politiques L7 ou DNS, politiques cluster-wide, observabilité des flux (Hubble pour Cilium).</li>
+</ol>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Trafic entre deux nodes, en clair ou chiffré par le CNI">
+  <rect class="nd" x="10" y="30" width="240" height="150" rx="12"/><text class="t tb" x="130" y="54">node w1</text>
+  <rect class="pd" x="40" y="70" width="180" height="40" rx="8"/><text class="t ts" x="130" y="94">Pod commandes 10.244.1.7</text>
+  <rect class="b" x="40" y="122" width="180" height="40" rx="8"/><text class="t ts" x="130" y="146">CNI : policies + WireGuard</text>
+  <rect class="nd" x="430" y="30" width="240" height="150" rx="12"/><text class="t tb" x="550" y="54">node w2</text>
+  <rect class="pd" x="460" y="70" width="180" height="40" rx="8"/><text class="t ts" x="550" y="94">Pod postgres 10.244.2.9</text>
+  <rect class="b" x="460" y="122" width="180" height="40" rx="8"/><text class="t ts" x="550" y="146">CNI : policies + WireGuard</text>
+  <path class="lng" d="M220,142 H456"/><text class="t ts tg" x="340" y="132">🔒 tunnel chiffré</text>
+  <text class="t ts tr" x="340" y="170">sans chiffrement : lisible sur le réseau physique</text>
+</svg>
+<figcaption>Le CNI décide si les politiques sont appliquées et si le trafic entre nodes est chiffré.</figcaption>
+</figure>
+
+<h2>Les risques du réseau des Pods</h2>
+<div class="table-wrap"><table>
+<tr><th>Risque</th><th>Parade</th></tr>
+<tr><td>Mouvement latéral (un Pod compromis joint tout)</td><td>CNI compatible + NetworkPolicies default deny</td></tr>
+<tr><td>Écoute du trafic entre nodes</td><td>Chiffrement CNI (WireGuard/IPsec) ou mTLS (service mesh)</td></tr>
+<tr><td>Accès à l'endpoint de métadonnées du cloud</td><td>Politique egress bloquant 169.254.169.254</td></tr>
+<tr><td>Usurpation d'IP / ARP depuis un Pod avec <code>NET_RAW</code></td><td>Retirer <code>NET_RAW</code> (drop ALL) ; protections anti-spoofing du CNI</td></tr>
+<tr><td>Pods en <code>hostNetwork</code></td><td>Interdits par baseline ; échappent aux politiques</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : activer le chiffrement avec Cilium</h2>
+<pre><code class="sh">
+$ helm upgrade cilium cilium/cilium -n kube-system \
+    --set encryption.enabled=true \
+    --set encryption.type=wireguard      # chiffrement transparent du trafic entre nodes
+$ cilium status | grep Encryption
+Encryption:   Wireguard   [NodeEncryption: Disabled, cilium_wg0 (Pubkey: …, Port: 51871, Peers: 2)]
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Une NetworkPolicy acceptée par l'API n'est <strong>pas</strong> la preuve qu'elle est appliquée : cela dépend du CNI.</li>
+<li>Le trafic entre Pods n'est <strong>pas chiffré par défaut</strong> dans Kubernetes.</li>
+<li>Chiffrement CNI (entre nodes, transparent) ≠ mTLS de service mesh (entre services, avec identité). On peut cumuler.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Réseau plat par défaut ; la segmentation vient des NetworkPolicies appliquées par le CNI.</li>
+<li>Choisir un CNI qui supporte les politiques ; activer WireGuard/IPsec si besoin.</li>
+<li>Bloquer les métadonnées cloud, retirer <code>NET_RAW</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 CNI et modèle réseau</span> (KCNA), <span class="spiral">🔁 NetworkPolicy</span> (3.8). Le mTLS du <strong>service mesh</strong> arrive en 5.4, l'attaquant réseau en 4.5.</p></div>
+</main>
+</body>
+</html>

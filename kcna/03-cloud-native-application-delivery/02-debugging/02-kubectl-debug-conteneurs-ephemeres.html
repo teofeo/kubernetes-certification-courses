@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kubectl debug et conteneurs éphémères · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/02-debugging/02-kubectl-debug-conteneurs-ephemeres"></script>
+</head>
+<body>
+<main class="content">
+<h1>kubectl debug et conteneurs éphémères</h1>
+<p class="lead">Les bonnes images de production n'ont ni shell ni outils. Pour enquêter quand même, on ajoute temporairement un conteneur « boîte à outils » à côté de l'application.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Suite à l'audit de sécurité, le <code>paiement</code> utilise maintenant une image <strong>distroless</strong> : juste le binaire, sans shell. Excellente pratique. Mais aujourd'hui, il n'arrive plus à joindre la banque, et <code>kubectl exec -- sh</code> répond : <code>executable file not found</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>conteneur éphémère</strong> (<em>ephemeral container</em>) est un conteneur qu'on <strong>ajoute à un Pod déjà en cours d'exécution</strong>, pour le diagnostiquer :</p>
+<ul>
+<li>il utilise <strong>sa propre image</strong>, pleine d'outils (busybox, netshoot…) ;</li>
+<li>il partage le <strong>réseau</strong> du Pod, et peut partager la <strong>vue sur les processus</strong> du conteneur ciblé (<code>--target</code>) ;</li>
+<li>il n'a ni ports, ni sondes, ni ressources garanties, et il n'est <strong>jamais redémarré</strong> ;</li>
+<li>on ne peut pas le retirer : il disparaît avec le Pod.</li>
+</ul>
+<p>La commande <strong><code>kubectl debug</code></strong> sait aussi <strong>copier un Pod</strong> pour l'examiner sans toucher l'original, ou ouvrir un shell <strong>sur un node</strong>.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Conteneur éphémère ajouté à un Pod">
+  <rect class="pd" x="120" y="20" width="440" height="170" rx="16"/><text class="t tb to" x="340" y="46">Pod paiement (déjà en cours d'exécution)</text>
+  <rect class="b" x="150" y="70" width="170" height="80" rx="10"/><text class="t tb" x="235" y="100">app</text><text class="t ts" x="235" y="120">distroless</text><text class="t ts" x="235" y="136">pas de shell</text>
+  <rect class="pu" x="360" y="70" width="170" height="80" rx="10" style="stroke-dasharray:6 4"/><text class="t tb" x="445" y="100">debugger</text><text class="t ts" x="445" y="120">éphémère, ajouté</text><text class="t ts" x="445" y="136">sh, curl, dig…</text>
+  <path class="ln" d="M356,110 H324"/><text class="t ts" x="340" y="168">même réseau · voit les processus de « app »</text>
+</svg>
+<figcaption>Le conteneur éphémère s'invite dans le Pod, avec ses outils, sans le redémarrer.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+# 1. Ajouter un conteneur éphémère avec des outils réseau au Pod existant
+$ kubectl debug -it paiement-8f4c… --image=nicolaka/netshoot --target=app
+Targeting container "app". If you don't see processes from this container…
+~ # nslookup api.banque.example
+** server can't find api.banque.example: NXDOMAIN        # 🎯 le DNS ne résout pas ce nom !
+~ # ps aux                                               # grâce à --target, on voit le processus de l'app
+PID   USER     COMMAND
+1     65532    /paiement
+
+# 2. Copier le Pod pour l'examiner sans toucher à l'original (ici en changeant la commande)
+$ kubectl debug paiement-8f4c… -it --copy-to=paiement-debug --container=app -- sh
+
+# 3. Ouvrir un shell sur un node (le système de fichiers du node est monté dans /host)
+$ kubectl debug node/w2 -it --image=busybox
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un conteneur éphémère ne s'ajoute pas dans le YAML</strong> du Deployment : il s'ajoute à un Pod <strong>vivant</strong>, via <code>kubectl debug</code>.</li>
+<li><strong>Il n'est pas redémarré</strong>, n'a pas de ports ni de sondes, et ne peut pas être retiré du Pod.</li>
+<li>Ne pas confondre avec les <strong>init containers</strong> (avant le démarrage) et les <strong>sidecars</strong> (pendant toute la vie du Pod, déclarés dans le YAML).</li>
+<li><code>kubectl debug node/…</code> donne un accès très puissant au node : réservé aux administrateurs.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Conteneur éphémère = un conteneur de debug ajouté à un <strong>Pod en cours d'exécution</strong>.</li>
+<li>Idéal pour les images <strong>distroless</strong> sans shell.</li>
+<li><code>kubectl debug -it &lt;pod&gt; --image=… --target=&lt;conteneur&gt;</code></li>
+<li>Autres usages : <code>--copy-to</code> (copie du Pod), <code>debug node/&lt;node&gt;</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les images minimales viennent de <span class="spiral">🔁 Images et couches</span> et du durcissement <span class="spiral">🔁 Pod Security</span> : on sécurise sans perdre la capacité d'enquêter. Le partage du réseau et des processus repose sur les <span class="spiral">🔁 namespaces Linux</span>. Mettons tout ça en pratique sur trois enquêtes applicatives.</p></div>
+</main>
+</body>
+</html>

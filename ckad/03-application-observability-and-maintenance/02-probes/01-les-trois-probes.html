@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les trois probes · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/02-probes/01-les-trois-probes"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les trois probes</h1>
+<p class="lead">Trois questions posées régulièrement au conteneur : a-t-il fini de démarrer (startup) ? Faut-il le redémarrer (liveness) ? Peut-il recevoir du trafic (readiness) ?</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Au démarrage, <code>fidelite</code> charge 2 millions de soldes en cache (45 secondes). Avec sa liveness, il est tué avant d'avoir fini, en boucle. Et quand redis tombe, il répond des erreurs au lieu de se retirer du trafic. Malik : « Trois probes, trois rôles. On les règle. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois questions, trois conséquences</span>
+<ul>
+<li><strong>startupProbe</strong> : tant qu'elle n'a pas réussi, les deux autres ne sont pas lancées. Échec au-delà du seuil → redémarrage.</li>
+<li><strong>livenessProbe</strong> : échec → le kubelet <strong>redémarre</strong> le conteneur (bloqué, en interblocage).</li>
+<li><strong>readinessProbe</strong> : échec → le Pod est <strong>retiré des endpoints</strong> du Service, sans redémarrage ; il revient quand elle réussit.</li>
+<li>Mécanismes : <code>httpGet</code> (code 200-399), <code>tcpSocket</code> (le port accepte une connexion), <code>exec</code> (code de sortie 0), <code>grpc</code> (service de santé gRPC).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Les trois probes dans le temps">
+  <rect class="pu" x="10" y="20" width="200" height="56" rx="8"/><text class="t tb" x="110" y="43">startupProbe</text><text class="t ts" x="110" y="62">démarrage terminé ?</text>
+  <rect class="rd" x="240" y="20" width="200" height="56" rx="8"/><text class="t tb" x="340" y="43">livenessProbe</text><text class="t ts" x="340" y="62">échec → redémarrage</text>
+  <rect class="nd" x="470" y="20" width="200" height="56" rx="8"/><text class="t tb" x="570" y="43">readinessProbe</text><text class="t ts" x="570" y="62">échec → hors du Service</text>
+  <path class="ln" d="M210,48 H237"/><path class="ln" d="M210,58 C330,110 400,110 467,62"/>
+  <text class="t ts" x="340" y="125">après le succès de la startup, liveness et readiness tournent en parallèle, toute la vie du conteneur</text>
+  <text class="t ts" x="340" y="150">readiness : le Pod reste vivant · liveness : le conteneur repart de zéro</text>
+</svg>
+<figcaption>Une dépendance indisponible concerne la readiness, pas la liveness : redémarrer n'y changerait rien.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+containers:
+- name: fidelite
+  image: registry.cloudpizza.fr/fidelite:1.3
+  ports:
+  - { name: http, containerPort: 8080 }
+  startupProbe:
+    httpGet: { path: /demarre, port: http }
+    periodSeconds: 5
+    failureThreshold: 24          # jusqu'à 2 minutes pour démarrer
+  livenessProbe:
+    httpGet: { path: /vivant, port: http }
+    periodSeconds: 10
+  readinessProbe:
+    httpGet: { path: /pret, port: http }   # répond 503 si redis est injoignable
+    periodSeconds: 5
+- name: envoi-logs
+  image: busybox:1.36
+  livenessProbe:
+    exec:
+      command: ["sh", "-c", "test -f /logs/audit.log"]
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k explain pod.spec.containers.readinessProbe
+$ k describe pod fidelite-7d… -n fidelite | grep -E "Liveness|Readiness|Startup"
+    Liveness:   http-get http://:http/vivant delay=0s timeout=1s period=10s #success=1 #failure=3
+$ k get events -n fidelite --field-selector reason=Unhealthy
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Ajoute au conteneur <code>campagnes</code> du Deployment <code>campagnes</code> : une readinessProbe HTTP sur <code>/pret</code> (port 9090) toutes les 5 secondes, et une livenessProbe TCP sur le port 9090 qui commence après 15 secondes.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+      containers:
+      - name: campagnes
+        readinessProbe:
+          httpGet: { path: /pret, port: 9090 }
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket: { port: 9090 }
+          initialDelaySeconds: 15
+</code></pre>
+<pre><code class="sh">
+$ k edit deploy campagnes -n fidelite && k rollout status deploy/campagnes -n fidelite
+$ k describe pod -l app=campagnes -n fidelite | grep -E "Liveness|Readiness"
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Une liveness qui teste une dépendance (base, cache) : toute l'application redémarre en boucle quand la base tombe.</li>
+<li>Pas de readiness : le Pod reçoit du trafic dès son démarrage.</li>
+<li>Liveness trop agressive sur une application lente à démarrer : CrashLoopBackOff. Solution : startupProbe.</li>
+<li>Codes HTTP 200 à 399 = succès ; une redirection (302) compte comme succès.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>startup (démarrage), liveness (redémarrer), readiness (trafic).</li>
+<li>httpGet, tcpSocket, exec, grpc.</li>
+<li>Dépendance en panne = readiness, jamais liveness.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>La readiness a sauvé le rollout bloqué de la <span class="spiral">🔁 KCNA</span>. Page suivante : régler les délais et les seuils.</p></div>
+</main>
+</body>
+</html>

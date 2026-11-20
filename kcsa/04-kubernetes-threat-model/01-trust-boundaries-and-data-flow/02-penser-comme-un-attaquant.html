@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Penser comme un attaquant · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/01-trust-boundaries-and-data-flow/02-penser-comme-un-attaquant"></script>
+</head>
+<body>
+<main class="content">
+<h1>Penser comme un attaquant</h1>
+<p class="lead">Un attaquant suit presque toujours le même enchaînement : <strong>entrer</strong>, <strong>s'orienter</strong>, <strong>monter en privilèges</strong>, <strong>rester</strong>, <strong>se déplacer</strong>, puis <strong>agir</strong> (voler, chiffrer, casser). Connaître cette chaîne permet de placer une défense à chaque étape.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik : « Si l'attaquant est déjà dans un conteneur, c'est perdu, non ? » Inès : « Non. Il est dans <em>un</em> conteneur. Il lui reste cinq étapes avant d'atteindre ce qu'il veut, et chacune est une occasion de l'arrêter ou de le voir. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : la chaîne d'attaque</span>
+<p>Les référentiels comme <strong>MITRE ATT&amp;CK</strong> (et sa matrice <em>Containers</em>) ou la <strong>Threat Matrix for Kubernetes</strong> de Microsoft organisent les techniques par <strong>tactiques</strong> : accès initial, exécution, persistance, élévation de privilèges, évasion des défenses, accès aux identifiants, découverte, mouvement latéral, impact.</p>
+</div>
+
+<h2>🗺️ Le schéma : l'incident CloudPizza sur la chaîne</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Chaîne d'attaque avec les défenses associées">
+  <rect class="rd" x="10" y="20" width="100" height="60" rx="10"/><text class="t ts tb" x="60" y="44">accès initial</text><text class="t ts" x="60" y="62">RCE livraison</text>
+  <rect class="rd" x="124" y="20" width="100" height="60" rx="10"/><text class="t ts tb" x="174" y="44">identifiants</text><text class="t ts" x="174" y="62">jeton SA</text>
+  <rect class="rd" x="238" y="20" width="100" height="60" rx="10"/><text class="t ts tb" x="288" y="44">élévation</text><text class="t ts" x="288" y="62">Pod privilégié</text>
+  <rect class="rd" x="352" y="20" width="100" height="60" rx="10"/><text class="t ts tb" x="402" y="44">persistance</text><text class="t ts" x="402" y="62">static Pod</text>
+  <rect class="rd" x="466" y="20" width="100" height="60" rx="10"/><text class="t ts tb" x="516" y="44">latéral</text><text class="t ts" x="516" y="62">réseau plat</text>
+  <rect class="rd" x="580" y="20" width="90" height="60" rx="10"/><text class="t ts tb" x="625" y="44">impact</text><text class="t ts" x="625" y="62">vol, minage</text>
+  <path class="lnr" d="M110,50 H120"/><path class="lnr" d="M224,50 H234"/><path class="lnr" d="M338,50 H348"/><path class="lnr" d="M452,50 H462"/><path class="lnr" d="M566,50 H576"/>
+  <rect class="nd" x="10" y="110" width="100" height="70" rx="10"/><text class="t ts" x="60" y="134">scan, SCA,</text><text class="t ts" x="60" y="150">mises à jour,</text><text class="t ts" x="60" y="166">WAF</text>
+  <rect class="nd" x="124" y="110" width="100" height="70" rx="10"/><text class="t ts" x="174" y="134">automount</text><text class="t ts" x="174" y="150">false, RBAC</text><text class="t ts" x="174" y="166">minimal</text>
+  <rect class="nd" x="238" y="110" width="100" height="70" rx="10"/><text class="t ts" x="288" y="134">PSA</text><text class="t ts" x="288" y="150">restricted,</text><text class="t ts" x="288" y="166">non root</text>
+  <rect class="nd" x="352" y="110" width="100" height="70" rx="10"/><text class="t ts" x="402" y="134">Falco, audit,</text><text class="t ts" x="402" y="150">readOnly</text><text class="t ts" x="402" y="166">rootfs</text>
+  <rect class="nd" x="466" y="110" width="100" height="70" rx="10"/><text class="t ts" x="516" y="134">NetworkPolicy</text><text class="t ts" x="516" y="150">default deny,</text><text class="t ts" x="516" y="166">mTLS</text>
+  <rect class="nd" x="580" y="110" width="90" height="70" rx="10"/><text class="t ts" x="625" y="134">chiffrement,</text><text class="t ts" x="625" y="150">quotas,</text><text class="t ts" x="625" y="166">limits</text>
+  <text class="t ts tg" x="340" y="210">Chaque case verte est une occasion d'arrêter l'attaque ou de la détecter.</text>
+</svg>
+<figcaption>Couper la chaîne à n'importe quel maillon suffit à limiter les dégâts.</figcaption>
+</figure>
+
+<h2>Les questions d'un attaquant dans un conteneur</h2>
+<pre><code class="sh">
+$ id                                          # suis-je root ?
+$ cat /var/run/secrets/kubernetes.io/serviceaccount/token   # ai-je un jeton ?
+$ capsh --print                               # quelles capabilities ?
+$ mount | grep -E "docker.sock|containerd|/host"   # un socket ou un hostPath ?
+$ env | grep -i -E "pass|key|token"           # des secrets en variables ?
+$ curl -s 169.254.169.254/                    # les métadonnées du cloud ?
+$ nslookup -type=srv _https._tcp.kubernetes.default   # que puis-je découvrir ?
+</code></pre>
+<p>Chacune de ces commandes correspond à une défense vue dans le cours : si toutes échouent, l'attaquant est coincé.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le modèle de menaces n'est pas un exercice ponctuel : il se <strong>met à jour</strong> à chaque changement d'architecture.</li>
+<li>Il faut considérer aussi les menaces <strong>internes</strong> (employé malveillant, identifiants volés), pas seulement Internet.</li>
+<li>« Assume breach » : on suppose qu'une couche finira par tomber, et on conçoit la suite.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Tactiques : accès initial → exécution → identifiants → élévation → persistance → découverte/latéral → impact.</li>
+<li>Référentiels : MITRE ATT&amp;CK (Containers), Microsoft Threat Matrix for Kubernetes.</li>
+<li>Pour chaque étape : une prévention et une détection.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les pages suivantes du domaine 4 détaillent chaque étape. Les référentiels sont approfondis en <span class="spiral">🔁 Threat Modelling Frameworks</span> (6.2).</p></div>
+</main>
+</body>
+</html>

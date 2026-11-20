@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Automatiser : la boîte à outils · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/06-compliance-and-security-frameworks/04-automation-and-tooling/01-la-boite-a-outils"></script>
+</head>
+<body>
+<main class="content">
+<h1>Automatiser : la boîte à outils</h1>
+<p class="lead">Vérifier à la main des centaines de réglages ne tient pas dans la durée. Les outils de sécurité automatisent le contrôle à chaque étape : <strong>dans la CI</strong>, <strong>à l'admission</strong>, <strong>sur le cluster</strong> et <strong>à l'exécution</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès montre son tableau de bord à Bruno : « Chaque nuit, kube-bench et Kubescape notent le cluster. Chaque build est scanné par Trivy. Chaque déploiement passe par Kyverno. Et Falco surveille en continu. Si un réglage se dégrade, on le sait le lendemain matin. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : le bon outil au bon moment</span>
+<div class="table-wrap"><table>
+<tr><th>Moment</th><th>Outil</th><th>Ce qu'il fait</th></tr>
+<tr><td rowspan="3">CI (shift left)</td><td><strong>Trivy</strong>, Grype</td><td>Scan des images, dépendances, IaC et manifestes ; SBOM</td></tr>
+<tr><td>Checkov, kube-linter, Kubescape</td><td>Analyse des manifestes YAML et charts Helm avant déploiement</td></tr>
+<tr><td>cosign, Syft</td><td>Signature, SBOM, attestations</td></tr>
+<tr><td rowspan="2">Admission</td><td><strong>Kyverno</strong>, <strong>OPA Gatekeeper</strong></td><td>Policy as code : refuser ce qui n'est pas conforme</td></tr>
+<tr><td>ValidatingAdmissionPolicy, PSA</td><td>Contrôles natifs</td></tr>
+<tr><td rowspan="3">Cluster en place</td><td><strong>kube-bench</strong> (Aqua)</td><td>Vérifie le <strong>CIS Kubernetes Benchmark</strong> sur les nodes</td></tr>
+<tr><td><strong>Kubescape</strong></td><td>Posture : NSA/CISA, MITRE, CIS ; scan du cluster, des manifestes et des images</td></tr>
+<tr><td>Trivy Operator</td><td>Scan continu des workloads du cluster</td></tr>
+<tr><td>Test d'intrusion</td><td>kube-hunter (Aqua, plus maintenu activement)</td><td>Cherche des faiblesses exploitables depuis l'extérieur ou un Pod</td></tr>
+<tr><td>Exécution</td><td><strong>Falco</strong>, Tetragon, Tracee</td><td>Détection (et blocage pour Tetragon) des comportements suspects</td></tr>
+</table></div>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Outils de sécurité tout au long du cycle de vie">
+  <rect class="cp" x="10" y="40" width="150" height="110" rx="12"/><text class="t tb" x="85" y="64">CI</text><text class="t ts" x="85" y="88">Trivy · Checkov</text><text class="t ts" x="85" y="106">kube-linter</text><text class="t ts" x="85" y="124">cosign · Syft</text>
+  <rect class="pu" x="180" y="40" width="150" height="110" rx="12"/><text class="t tb" x="255" y="64">admission</text><text class="t ts" x="255" y="88">Kyverno</text><text class="t ts" x="255" y="106">Gatekeeper</text><text class="t ts" x="255" y="124">VAP · PSA</text>
+  <rect class="nd" x="350" y="40" width="150" height="110" rx="12"/><text class="t tb" x="425" y="64">posture</text><text class="t ts" x="425" y="88">kube-bench (CIS)</text><text class="t ts" x="425" y="106">Kubescape</text><text class="t ts" x="425" y="124">Trivy Operator</text>
+  <rect class="rd" x="520" y="40" width="150" height="110" rx="12"/><text class="t tb" x="595" y="64">exécution</text><text class="t ts" x="595" y="88">Falco</text><text class="t ts" x="595" y="106">Tetragon</text><text class="t ts" x="595" y="124">Tracee</text>
+  <path class="ln" d="M160,95 H176"/><path class="ln" d="M330,95 H346"/><path class="ln" d="M500,95 H516"/>
+  <text class="t ts" x="340" y="178">rapports → tableau de bord, preuves de conformité, alertes</text>
+</svg>
+<figcaption>Prévenir tôt, bloquer à l'entrée, vérifier en continu, détecter en direct.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kube-bench run --targets node
+[FAIL] 4.2.4 Ensure that the --read-only-port argument is set to 0
+[PASS] 4.2.1 Ensure that the anonymous-auth argument is set to false
+== Summary node ==
+21 checks PASS · 1 checks FAIL · 2 checks WARN
+
+$ kubescape scan framework nsa --include-namespaces cloudpizza
+Controls: 24 (Failed: 3, Passed: 21) · Compliance score: 87%
+</code></pre>
+
+<h2>Policy as code et GitOps</h2>
+<p>Les politiques (Kyverno, Gatekeeper), les configurations et même les règles Falco sont des <strong>fichiers versionnés dans Git</strong>, relus en pull request et déployés en GitOps. On sait ainsi <strong>quelle règle</strong> était active <strong>à quelle date</strong> : c'est aussi une preuve de conformité.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>kube-bench</strong> = CIS Benchmark ; <strong>Trivy</strong> = scanner ; <strong>Falco</strong> = détection à l'exécution ; <strong>Kyverno/Gatekeeper</strong> = admission. Ne pas les confondre.</li>
+<li>Un score de conformité élevé ne garantit pas l'absence de faille : c'est un indicateur.</li>
+<li>Un outil qui alerte sans que personne ne lise ses rapports ne protège rien.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>CI : Trivy, Grype, Checkov, kube-linter, cosign, Syft.</li>
+<li>Admission : Kyverno, OPA Gatekeeper, VAP, PSA.</li>
+<li>Posture : kube-bench (CIS), Kubescape (NSA, MITRE, CIS) ; exécution : Falco, Tetragon.</li>
+<li>Tout en policy as code, versionné et déployé en GitOps.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Chaque outil a été présenté dans son contexte : <span class="spiral">🔁 scan</span> (1.5), <span class="spiral">🔁 admission</span> (5.7), <span class="spiral">🔁 détection</span> (5.3). Fin du parcours KCSA : place à la révision !</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReplicaSet et Deployment · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/08-replicaset-deployment"></script>
+</head>
+<body>
+<main class="content">
+<h1>ReplicaSet et Deployment</h1>
+<p class="lead">Le Deployment est l'objet que tu utiliseras le plus. Il garde le bon nombre de Pods et les met à jour sans coupure.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik a sorti la version 1.2 de <code>commandes</code>. Il faut la déployer en plein service, un vendredi à 19 h, <strong>sans interrompre les commandes</strong>. Et si la 1.2 a un bug, revenir à la 1.1 immédiatement.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois étages</span>
+<ul>
+<li>Le <strong>ReplicaSet</strong> garantit qu'un <strong>nombre précis de Pods identiques</strong> tourne en permanence. Il sait recréer, pas mettre à jour.</li>
+<li>Le <strong>Deployment</strong> gère des ReplicaSets. Pour mettre à jour, il <strong>crée un nouveau ReplicaSet</strong> (nouvelle version) et fait <strong>basculer progressivement</strong> les Pods de l'ancien vers le nouveau : c'est le <strong>rolling update</strong>.</li>
+<li>Les <strong>Pods</strong>, eux, font tourner les conteneurs.</li>
+</ul>
+<p>En pratique, <strong>on crée des Deployments</strong>, jamais de ReplicaSets à la main.</p>
+</div>
+
+<h2>🗺️ Le schéma : un rolling update</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Deployment, ReplicaSets et Pods pendant une mise à jour">
+  <rect class="cp" x="230" y="12" width="220" height="50" rx="10"/><text class="t tb" x="340" y="34">Deployment commandes</text><text class="t ts" x="340" y="52">replicas: 3 · image 1.2</text>
+  <rect class="gr" x="40" y="100" width="250" height="50" rx="10"/><text class="t tb" x="165" y="122">ReplicaSet (v1.1)</text><text class="t ts" x="165" y="140">3 → 2 → 1 → 0</text>
+  <rect class="nd" x="390" y="100" width="250" height="50" rx="10"/><text class="t tb" x="515" y="122">ReplicaSet (v1.2)</text><text class="t ts" x="515" y="140">0 → 1 → 2 → 3</text>
+  <path class="ln" d="M300,62 L180,96"/><path class="ln" d="M380,62 L500,96"/>
+  <rect class="gr" x="40" y="185" width="70" height="50" rx="8"/><text class="t ts" x="75" y="215">1.1 ✕</text>
+  <rect class="gr" x="130" y="185" width="70" height="50" rx="8"/><text class="t ts" x="165" y="215">1.1 ✕</text>
+  <rect class="pd" x="220" y="185" width="70" height="50" rx="8"/><text class="t ts" x="255" y="215">1.1</text>
+  <rect class="pd" x="390" y="185" width="70" height="50" rx="8"/><text class="t ts" x="425" y="215">1.2</text>
+  <rect class="pd" x="480" y="185" width="70" height="50" rx="8"/><text class="t ts" x="515" y="215">1.2</text>
+  <rect class="pd" x="570" y="185" width="70" height="50" rx="8" style="stroke-dasharray:5 4"/><text class="t ts" x="605" y="215">1.2…</text>
+  <path class="ln2" d="M165,150 V182"/><path class="ln2" d="M515,150 V182"/>
+</svg>
+<figcaption>Le Deployment monte le nouveau ReplicaSet pendant qu'il descend l'ancien. L'ancien est conservé (à 0) pour pouvoir revenir en arrière.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<p class="code-label">commandes-deployment.yaml</p>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: commandes
+spec:
+  replicas: 3                       # combien de Pods identiques
+  selector:
+    matchLabels:
+      app: commandes                # « mes Pods sont ceux qui ont ce label »
+  strategy:
+    type: RollingUpdate             # par défaut (l'autre option : Recreate)
+    rollingUpdate:
+      maxSurge: 1                   # au plus 1 Pod en plus de 3 pendant la mise à jour
+      maxUnavailable: 0             # jamais moins de 3 Pods prêts : aucune coupure
+  template:                         # le « moule » des Pods
+    metadata:
+      labels:
+        app: commandes              # doit correspondre au selector
+    spec:
+      containers:
+      - name: api
+        image: registry.cloudpizza.fr/commandes:1.2
+        ports:
+        - containerPort: 8080
+        readinessProbe:             # un nouveau Pod ne reçoit du trafic que lorsqu'il est prêt
+          httpGet:
+            path: /healthz
+            port: 8080
+</code></pre>
+
+<pre><code class="sh">
+$ kubectl apply -f commandes-deployment.yaml      # on a changé l'image : rolling update
+$ kubectl rollout status deployment/commandes     # suivre la progression
+deployment "commandes" successfully rolled out
+
+$ kubectl rollout history deployment/commandes    # les révisions conservées
+REVISION  CHANGE-CAUSE
+1         &lt;none&gt;
+2         &lt;none&gt;
+
+$ kubectl rollout undo deployment/commandes       # bug en 1.2 ? retour à la révision précédente
+$ kubectl scale deployment/commandes --replicas=5 # changer le nombre de copies
+</code></pre>
+
+<h2>Les deux stratégies</h2>
+<ul>
+<li><strong>RollingUpdate</strong> (par défaut) : remplacement progressif, sans coupure. Pendant un moment, les deux versions coexistent.</li>
+<li><strong>Recreate</strong> : on arrête tous les anciens Pods, puis on démarre les nouveaux. Il y a une coupure, mais jamais deux versions en même temps (utile si elles sont incompatibles).</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Le Deployment ne gère pas les Pods directement</strong> : il gère des ReplicaSets, qui gèrent les Pods.</li>
+<li>Une mise à jour (nouvelle révision) n'est déclenchée que par un changement du <strong><code>template</code></strong> des Pods (image, variables…). Changer <code>replicas</code> ne crée pas de nouvelle révision.</li>
+<li>Les <strong>labels du <code>template</code> doivent correspondre au <code>selector</code></strong>, sinon le Deployment est refusé.</li>
+<li><strong>Canary et blue/green ne sont pas des stratégies natives du Deployment</strong> : on les construit avec d'autres outils (domaine 3).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Deployment → ReplicaSet → Pods.</strong> On manipule le Deployment.</li>
+<li>Le ReplicaSet maintient le nombre de répliques. Le Deployment gère les versions.</li>
+<li><strong>RollingUpdate</strong> (défaut, <code>maxSurge</code> / <code>maxUnavailable</code>) ou <strong>Recreate</strong>.</li>
+<li><code>kubectl rollout status / history / undo</code> pour suivre et revenir en arrière.</li>
+<li>Idéal pour les applications <strong>sans état</strong> (<em>stateless</em>).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le <code>selector</code> repose sur les <strong>labels</strong> <span class="spiral">🔁 Administration</span>. La <code>readinessProbe</code> vue avec le Pod rend la mise à jour sûre. Mais le Deployment suppose des Pods <strong>interchangeables</strong>. Que faire pour la base <code>postgres</code>, ou pour un agent qui doit tourner sur <em>chaque</em> node ? Page suivante.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Versions et cycle de vie · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/03-administration/05-versions-et-cycle-de-vie"></script>
+</head>
+<body>
+<main class="content">
+<h1>Versions et cycle de vie</h1>
+<p class="lead">Kubernetes évolue vite : trois versions par an. Savoir comment elles sont numérotées, combien de temps elles sont maintenues et dans quel ordre mettre à jour évite bien des nuits blanches.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un an a passé. Le fournisseur cloud de CloudPizza envoie un e-mail : « Votre version de Kubernetes ne sera bientôt plus supportée. » Jade doit planifier la mise à jour du cluster de production… sans couper les commandes.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : le numéro de version</span>
+<p>Kubernetes suit la gestion sémantique des versions : <strong><code>MAJEURE.MINEURE.CORRECTIF</code></strong>, par exemple <code>1.34.2</code>.</p>
+<ul>
+<li>La version <strong>majeure</strong> est restée à <strong>1</strong> depuis 2015.</li>
+<li>Une nouvelle <strong>mineure</strong> sort environ <strong>tous les 4 mois</strong>, donc <strong>3 par an</strong>, avec de nouvelles fonctionnalités.</li>
+<li>Les <strong>correctifs</strong> (<em>patch</em>) corrigent bugs et failles, environ une fois par mois.</li>
+<li>Le projet maintient les <strong>3 dernières versions mineures</strong>. Chacune reçoit des correctifs pendant environ <strong>14 mois</strong> (12 mois de support plus 2 mois pour migrer).</li>
+</ul>
+</div>
+
+<h2>Les règles de compatibilité (<em>version skew</em>)</h2>
+<p>Pendant une mise à jour, les composants n'ont pas tous la même version. Kubernetes tolère des écarts, dans un sens précis :</p>
+<ul>
+<li>L'<strong>API server est toujours le plus récent</strong>.</li>
+<li>Le <strong>kubelet</strong> peut avoir jusqu'à <strong>3 versions mineures de retard</strong> sur l'API server, jamais d'avance.</li>
+<li><strong>kubectl</strong> peut avoir <strong>une version mineure d'écart</strong>, en avance ou en retard.</li>
+</ul>
+
+<h2>🗺️ Le schéma : l'ordre d'une mise à jour</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Ordre de mise à jour d'un cluster">
+  <rect class="cp" x="20" y="60" width="180" height="80" rx="10"/><text class="t tb" x="110" y="88">① Control plane</text><text class="t ts" x="110" y="108">1.33 → 1.34</text><text class="t ts" x="110" y="124">un node à la fois</text>
+  <rect class="nd" x="250" y="60" width="180" height="80" rx="10"/><text class="t tb" x="340" y="88">② Worker nodes</text><text class="t ts" x="340" y="108">un par un :</text><text class="t ts" x="340" y="124">drain → upgrade → uncordon</text>
+  <rect class="gr" x="480" y="60" width="180" height="80" rx="10"/><text class="t tb" x="570" y="88">③ Outils</text><text class="t ts" x="570" y="108">kubectl, add-ons,</text><text class="t ts" x="570" y="124">manifests dépréciés</text>
+  <path class="ln" d="M200,100 H246"/><path class="ln" d="M430,100 H476"/>
+  <text class="t ts" x="340" y="170">Une seule version mineure à la fois : 1.32 → 1.33 → 1.34, jamais 1.32 → 1.34.</text>
+</svg>
+<figcaption>D'abord le cerveau, puis les bras, et une marche à la fois.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : mettre à jour un node sans coupure</h2>
+<pre><code class="sh">
+$ kubectl cordon w1        # w1 n'accepte plus de nouveaux Pods (marqué SchedulingDisabled)
+$ kubectl drain w1 --ignore-daemonsets
+# drain = cordon + expulsion des Pods : leurs controllers les recréent sur les autres nodes
+# ... Jade met à jour le kubelet de w1 ...
+$ kubectl uncordon w1      # w1 accepte à nouveau des Pods
+$ kubectl get nodes
+NAME   STATUS   VERSION
+w1     Ready    v1.34.2
+w2     Ready    v1.33.6    # sera mis à jour ensuite : l'écart est toléré
+</code></pre>
+
+<h2>Les dépréciations</h2>
+<p>Quand une version d'API disparaît (par exemple une version <code>beta</code> remplacée par <code>v1</code>), elle est d'abord <strong>dépréciée</strong> pendant plusieurs versions, avec des avertissements. Avant chaque mise à jour, on vérifie que nos manifestes n'utilisent pas d'API retirées.</p>
+
+<h2>Comment obtient-on un cluster ?</h2>
+<div class="table-wrap"><table>
+<tr><th>Type</th><th>Exemples</th><th>Pour qui ?</th></tr>
+<tr><td><strong>Managé</strong> (le cloud gère le control plane)</td><td>Amazon EKS, Google GKE, Azure AKS…</td><td>La plupart des entreprises en production</td></tr>
+<tr><td><strong>Installé soi-même</strong></td><td><strong>kubeadm</strong> (l'outil officiel), Kubespray, Talos…</td><td>Sur ses propres serveurs, ou pour tout contrôler</td></tr>
+<tr><td><strong>Léger</strong></td><td>k3s, k0s, MicroK8s</td><td>Edge, IoT, petites machines</td></tr>
+<tr><td><strong>Local</strong> (pour apprendre)</td><td>kind (des nodes dans des conteneurs), minikube</td><td>Le poste du développeur</td></tr>
+</table></div>
+<p>Le programme <strong>Certified Kubernetes</strong> de la CNCF garantit qu'une distribution respecte l'API standard (tests de conformité). Une application qui marche sur l'un marche sur l'autre.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>On ne saute pas de version mineure</strong> sur le control plane : 1.32 → 1.33 → 1.34.</li>
+<li><strong>Le kubelet ne doit jamais être plus récent que l'API server.</strong></li>
+<li><strong><code>cordon</code> ≠ <code>drain</code></strong> : <code>cordon</code> empêche seulement les nouveaux Pods, <code>drain</code> expulse aussi ceux qui tournent.</li>
+<li>Un cluster managé n'est pas « sans maintenance » : il faut quand même suivre les versions et mettre à jour les nodes.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Versions <code>1.MINEURE.CORRECTIF</code>, <strong>3 mineures par an</strong>, les 3 dernières maintenues (environ 14 mois).</li>
+<li>Ordre de mise à jour : <strong>control plane d'abord, puis les nodes</strong>, une mineure à la fois.</li>
+<li>kubelet : jusqu'à 3 mineures de retard sur l'API server. kubectl : ±1.</li>
+<li><code>cordon</code>, <code>drain</code>, <code>uncordon</code> pour maintenir un node sans coupure.</li>
+<li>kubeadm (officiel), clusters managés, kind/minikube en local. Certified Kubernetes = conformité.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le <code>drain</code> déplace des Pods : c'est le <strong>scheduler</strong> qui choisit leur nouvelle place. Comment décide-t-il ? C'est le sous-domaine <strong>Scheduling</strong>. <span class="spiral">🔁 On y revient</span> en CKA, où tu feras toi-même une mise à jour avec kubeadm. Et la façon dont les versions sont décidées (KEPs, release team) arrive en <span class="spiral">🔁 Community</span>.</p></div>
+</main>
+</body>
+</html>

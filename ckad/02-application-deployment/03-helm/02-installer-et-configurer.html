@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installer et configurer un chart · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/03-helm/02-installer-et-configurer"></script>
+</head>
+<body>
+<main class="content">
+<h1>Installer et configurer un chart</h1>
+<p class="lead">Une installation = un nom de release, un chart, un namespace et des valeurs. Les valeurs passent par <code>--set</code> ou par un fichier <code>-f</code>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le cache des soldes : redis sans mot de passe en recette, un seul réplica, 1 Gi de disque. Nora trouve les bons noms de valeurs dans <code>helm show values</code>. Malik : « Plus de trois valeurs ? Un fichier, versionné dans Git. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les valeurs écrasent les valeurs par défaut</span>
+<ul>
+<li><code>helm install &lt;release&gt; &lt;chart&gt;</code> ; <code>-n</code> pour le namespace, <code>--create-namespace</code> pour le créer.</li>
+<li><code>--set clé.sous-clé=valeur</code> (plusieurs fois, ou séparées par des virgules) ; <code>-f valeurs.yaml</code> pour un fichier. <code>--set</code> l'emporte sur <code>-f</code>.</li>
+<li><code>--version</code> choisit la version du chart.</li>
+<li><code>helm template</code> affiche les manifestes générés sans rien installer ; <code>--dry-run</code> simule l'installation.</li>
+<li><code>helm get values &lt;release&gt;</code> : les valeurs fournies ; <code>helm get manifest</code> : ce qui a été appliqué.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 140" role="img" aria-label="Fusion des valeurs Helm">
+  <rect class="gr" x="10" y="20" width="170" height="40" rx="6"/><text class="t ts" x="95" y="45">values.yaml du chart</text>
+  <rect class="cp" x="10" y="70" width="170" height="40" rx="6"/><text class="t ts" x="95" y="95">-f recette.yaml</text>
+  <rect class="pd" x="210" y="45" width="140" height="40" rx="6"/><text class="t ts" x="280" y="70">--set replica.replicaCount=1</text>
+  <rect class="nd" x="400" y="30" width="130" height="70" rx="8"/><text class="t tb" x="465" y="60">templates</text><text class="t ts" x="465" y="80">+ valeurs fusionnées</text>
+  <rect class="b" x="565" y="40" width="105" height="50" rx="8"/><text class="t ts" x="617" y="62">manifestes</text><text class="t ts" x="617" y="78">appliqués</text>
+  <path class="ln" d="M180,40 L397,55"/><path class="ln" d="M180,90 L397,75"/><path class="ln" d="M350,65 H397"/><path class="ln" d="M530,65 H562"/>
+  <text class="t ts" x="280" y="130">priorité : --set &gt; -f &gt; valeurs par défaut</text>
+</svg>
+<figcaption>Le chart ne change jamais ; seules les valeurs diffèrent d'une release à l'autre.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<p class="code-label">soldes-recette.yaml</p>
+<pre><code class="yaml">
+architecture: standalone
+auth:
+  enabled: false
+master:
+  persistence:
+    size: 1Gi
+</code></pre>
+<pre><code class="sh">
+$ helm install soldes bitnami/redis -n fidelite-recette --create-namespace \
+    --version 20.6.1 -f soldes-recette.yaml --set master.resources.requests.memory=128Mi
+$ helm get values soldes -n fidelite-recette
+$ helm template soldes bitnami/redis -f soldes-recette.yaml | grep -A3 "kind: StatefulSet"
+$ k get all -n fidelite-recette -l app.kubernetes.io/instance=soldes
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ helm show values bitnami/redis | grep -n -A3 "^auth:"     # trouver le nom exact d'une valeur
+$ helm install x chart --set image.tag=1.4,replicaCount=2    # plusieurs valeurs
+$ helm install x chart --set "args={--verbose,--port=8080}"  # une liste
+$ helm upgrade --install x chart -n ns                       # installe si absent, met à jour sinon
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · dépôt Helm « cloudpizza » déjà ajouté</div>
+<p>Installe le chart <code>cloudpizza/fidelite</code> en version <code>1.4.0</code> sous le nom de release <code>fidelite-lyon</code>, dans le namespace <code>lyon</code> (à créer), avec <code>replicaCount=2</code> et <code>franchise=lyon</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ helm repo update
+$ helm show values cloudpizza/fidelite --version 1.4.0 | grep -E "replicaCount|franchise"
+$ helm install fidelite-lyon cloudpizza/fidelite --version 1.4.0 -n lyon --create-namespace \
+    --set replicaCount=2 --set franchise=lyon
+$ helm list -n lyon && k get deploy -n lyon
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Inverser le nom de la release et le chart : <code>helm install &lt;release&gt; &lt;chart&gt;</code>.</li>
+<li>Un nom de valeur approximatif : il est ignoré sans erreur (vérifier avec <code>show values</code>).</li>
+<li>Release au même nom déjà présente : « cannot re-use a name that is still in use ».</li>
+<li>Namespace inexistant sans <code>--create-namespace</code> : échec.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>helm install release chart -n ns [--create-namespace] [--version] [-f] [--set]</code>.</li>
+<li><code>--set</code> &gt; <code>-f</code> &gt; valeurs par défaut.</li>
+<li><code>template</code>, <code>get values</code>, <code>get manifest</code> pour inspecter.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Page suivante : faire évoluer une release (upgrade), revenir en arrière (rollback), et la supprimer.</p></div>
+</main>
+</body>
+</html>

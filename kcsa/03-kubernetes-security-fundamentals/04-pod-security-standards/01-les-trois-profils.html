@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les trois profils Pod Security Standards · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/04-pod-security-standards/01-les-trois-profils"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les trois profils Pod Security Standards</h1>
+<p class="lead">Les <strong>Pod Security Standards</strong> (PSS) sont une <em>définition</em> : trois niveaux de règles sur ce qu'un Pod a le droit de demander. Ils ne font rien seuls ; un mécanisme (page suivante) les applique.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le Pod de l'attaquant demandait <code>privileged: true</code> et un volume <code>hostPath: /</code>. Inès : « Le profil le plus simple, <em>baseline</em>, aurait refusé ce Pod. Et nos applications passeraient toutes en <em>restricted</em>. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois niveaux cumulatifs</span>
+<ul>
+<li><strong>Privileged</strong> : aucune restriction. Pour les composants système de confiance (CNI, agents de stockage, monitoring de nodes).</li>
+<li><strong>Baseline</strong> : bloque les <strong>escalades de privilèges connues</strong>, tout en restant compatible avec la plupart des applications.</li>
+<li><strong>Restricted</strong> : le durcissement complet, selon les bonnes pratiques actuelles. Peut demander d'adapter les applications.</li>
+</ul>
+<p>Chaque niveau contient les règles du précédent : <em>restricted</em> = <em>baseline</em> + des règles en plus.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Trois profils emboîtés : privileged, baseline, restricted">
+  <rect class="rd" x="10" y="10" width="660" height="200" rx="14"/><text class="tb" x="26" y="34">Privileged : tout est permis</text>
+  <rect class="pd" x="40" y="48" width="600" height="150" rx="12"/><text class="tb" x="56" y="72">Baseline : pas de privileged, host*, hostPath, capabilities hors liste…</text>
+  <rect class="nd" x="70" y="88" width="540" height="98" rx="10"/><text class="tb tg" x="86" y="112">Restricted : + non root, pas d'escalade,</text>
+  <text class="ts" x="86" y="134">drop ALL (seul NET_BIND_SERVICE ajoutable), seccomp RuntimeDefault ou Localhost,</text>
+  <text class="ts" x="86" y="154">types de volumes limités (configMap, secret, emptyDir, PVC, projected…)</text>
+</svg>
+<figcaption>Plus on va vers l'intérieur, plus le Pod est contraint.</figcaption>
+</figure>
+
+<h2>Ce que chaque profil interdit</h2>
+<div class="table-wrap"><table>
+<tr><th>Règle</th><th>Baseline</th><th>Restricted</th></tr>
+<tr><td><code>privileged: true</code></td><td>❌ interdit</td><td>❌</td></tr>
+<tr><td><code>hostNetwork</code>, <code>hostPID</code>, <code>hostIPC</code></td><td>❌</td><td>❌</td></tr>
+<tr><td>Volumes <code>hostPath</code></td><td>❌</td><td>❌</td></tr>
+<tr><td><code>hostPort</code></td><td>❌ (ou liste limitée)</td><td>❌</td></tr>
+<tr><td>Ajouter des capabilities hors de la liste par défaut (ex. <code>SYS_ADMIN</code>, <code>NET_ADMIN</code>)</td><td>❌</td><td>❌</td></tr>
+<tr><td>seccomp <code>Unconfined</code></td><td>❌</td><td>❌</td></tr>
+<tr><td>AppArmor / SELinux désactivés ou personnalisés</td><td>❌</td><td>❌</td></tr>
+<tr><td>sysctls non sûrs, <code>procMount</code> non par défaut</td><td>❌</td><td>❌</td></tr>
+<tr><td>Tourner en root (<code>runAsNonRoot</code> doit être vrai, <code>runAsUser</code> ≠ 0)</td><td>✅ permis</td><td>❌</td></tr>
+<tr><td><code>allowPrivilegeEscalation</code> non désactivé</td><td>✅</td><td>❌ (doit être <code>false</code>)</td></tr>
+<tr><td>Ne pas faire <code>drop: ["ALL"]</code></td><td>✅</td><td>❌ (seul <code>NET_BIND_SERVICE</code> peut être rajouté)</td></tr>
+<tr><td>Pas de profil seccomp déclaré</td><td>✅</td><td>❌ (<code>RuntimeDefault</code> ou <code>Localhost</code> obligatoire)</td></tr>
+<tr><td>Autres types de volumes (nfs, iscsi…)</td><td>✅</td><td>❌</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Les PSS sont des <strong>niveaux de politique</strong>, pas un objet Kubernetes. Il n'y a pas de <code>kind: PodSecurityStandard</code>.</li>
+<li><strong>Baseline autorise root</strong> ; c'est <strong>restricted</strong> qui l'interdit.</li>
+<li>Noms exacts : <strong>privileged</strong>, <strong>baseline</strong>, <strong>restricted</strong> (pas « default », pas « strict »).</li>
+<li>Les PSS s'appliquent aussi aux Pods créés par un Deployment, un Job, etc. (c'est le Pod final qui est vérifié).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Privileged (rien) ⊂ Baseline (pas d'escalade connue) ⊂ Restricted (durci).</li>
+<li>Baseline bloque : privileged, host*, hostPath, capabilities ajoutées, seccomp Unconfined.</li>
+<li>Restricted ajoute : non root, pas d'escalade, drop ALL, seccomp obligatoire, volumes limités.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ces règles sont la traduction des <span class="spiral">🔁 réglages du securityContext</span> (1.6). La page suivante montre comment <strong>Pod Security Admission</strong> les applique par namespace.</p></div>
+</main>
+</body>
+</html>

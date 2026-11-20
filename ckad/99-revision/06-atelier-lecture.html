@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>🔬 Atelier : lire YAML et sorties · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/99-revision/06-atelier-lecture"></script>
+<script src="../../assets/js/questions/ckad/1-design-build.js" defer></script>
+<script src="../../assets/js/questions/ckad/2-deployment.js" defer></script>
+<script src="../../assets/js/questions/ckad/3-observability.js" defer></script>
+<script src="../../assets/js/questions/ckad/4-config-security.js" defer></script>
+<script src="../../assets/js/questions/ckad/5-networking.js" defer></script>
+<script src="../../assets/js/questions/ckad/lecture.js" defer></script>
+<script src="../../assets/js/questions/ckad/commandes.js" defer></script>
+<script src="../../assets/js/quiz.js" defer></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Révision</span></div>
+<h1>🔬 Atelier : lire YAML et sorties</h1>
+<p class="lead">Lire un manifeste ou une sortie de commande et en tirer un diagnostic, puis taper la commande qui corrige : les deux réflexes de l'examen pratique.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik à Nora : « À l'examen, la moitié des tâches commence par un objet cassé. Tu lis, tu trouves, tu tapes. L'atelier entraîne exactement ça. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 Trois types d'exercices</span>
+<ul>
+<li><strong>📄 Lire un fichier</strong> (<span data-quiz="count" data-course="ckad" data-tag="yaml">…</span> questions) : manifestes, Dockerfiles, kustomization.</li>
+<li><strong>🖥️ Lire une sortie</strong> (<span data-quiz="count" data-course="ckad" data-tag="sortie">…</span> questions) : get, describe, events, logs, helm.</li>
+<li><strong>⌨️ Taper la commande</strong> (<span data-quiz="count" data-course="ckad" data-tag="cmd">…</span> questions) : la commande exacte, vérifiée avec une certaine tolérance (alias <code>k</code>, abréviations, ordre des options).</li>
+</ul>
+<p>Raccourcis : <kbd>1</kbd>…<kbd>4</kbd> et <kbd>Entrée</kbd> pour les QCM ; <kbd>Entrée</kbd> dans le champ de commande pour valider.</p></div>
+
+<h2>⌨️ Taper la commande</h2>
+<div data-quiz="tag" data-course="ckad" data-tag="cmd"></div>
+
+<h2>📄 + 🖥️ Lire fichiers et sorties</h2>
+<div data-quiz="tag" data-course="ckad" data-tag="yaml,sortie"></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les manifestes viennent du <a href="../../cloudpizza/depot.html">dépôt Git de CloudPizza</a>, qui a maintenant une étape « Fin de la CKAD ». Pour enchaîner plusieurs indices, essaie les <a href="../../cloudpizza/enquetes.html">enquêtes interactives</a>.</p></div>
+</main>
+</body>
+</html>

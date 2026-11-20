@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le CNCF Landscape et la maturité des projets · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/01-ecosystem-and-principles/05-cncf-landscape-et-maturite"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le CNCF Landscape et la maturité des projets</h1>
+<p class="lead">Des centaines de logos sur une seule page. Pour ne pas s'y perdre, il faut connaître les grandes catégories, et savoir lire le niveau de maturité d'un projet.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade ouvre <code>landscape.cncf.io</code> pour choisir un outil de monitoring. Des centaines de logos s'affichent. « Comment savoir lequel est solide, et lequel est une expérience abandonnée dans six mois ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>La <strong>CNCF</strong> (<em>Cloud Native Computing Foundation</em>, membre de la <strong>Linux Foundation</strong>) héberge des projets open source <strong>neutres vis-à-vis des fournisseurs</strong>. Chaque projet a un <strong>niveau de maturité</strong>, décidé par le comité technique (le <strong>TOC</strong>) :</p>
+<ol>
+<li><strong>Sandbox</strong> : point d'entrée. Projets prometteurs, souvent jeunes, expérimentaux.</li>
+<li><strong>Incubating</strong> : utilisés en production par plusieurs organisations, communauté en croissance.</li>
+<li><strong>Graduated</strong> : maturité éprouvée. Adoption large, gouvernance solide, audit de sécurité réalisé, contributeurs venant de plusieurs organisations.</li>
+</ol>
+<p>Le <strong>CNCF Landscape</strong> est une <strong>carte interactive</strong> de l'écosystème cloud native : les projets de la CNCF, mais aussi des produits commerciaux et d'autres projets open source, rangés par catégorie.</p>
+</div>
+
+<h2>🗺️ Le schéma : le chemin de maturité</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Sandbox, Incubating, Graduated">
+  <rect class="gr" x="20" y="50" width="190" height="70" rx="12"/><text class="t tb" x="115" y="80">🌱 Sandbox</text><text class="t ts" x="115" y="100">expérimental</text>
+  <rect class="pd" x="245" y="50" width="190" height="70" rx="12"/><text class="t tb" x="340" y="80">🌿 Incubating</text><text class="t ts" x="340" y="100">utilisé en production</text>
+  <rect class="nd" x="470" y="50" width="190" height="70" rx="12"/><text class="t tb" x="565" y="80">🌳 Graduated</text><text class="t ts" x="565" y="100">mature, audité</text>
+  <path class="ln" d="M210,85 H241"/><path class="ln" d="M435,85 H466"/>
+  <text class="t ts" x="340" y="150">Chaque passage est voté par le TOC (Technical Oversight Committee).</text>
+</svg>
+<figcaption>La maturité d'un projet est un indice précieux pour choisir un outil de production.</figcaption>
+</figure>
+
+<h2>Les grandes catégories du Landscape</h2>
+<div class="table-wrap"><table>
+<tr><th>Catégorie</th><th>Exemples (projets CNCF gradués en gras)</th></tr>
+<tr><td>Provisioning (outillage, sécurité, registres)</td><td><strong>Harbor</strong>, <strong>OPA</strong>, <strong>Falco</strong>, <strong>TUF</strong>, Kyverno</td></tr>
+<tr><td>Runtime (conteneurs, stockage, réseau)</td><td><strong>containerd</strong>, <strong>CRI-O</strong>, <strong>Rook</strong>, <strong>Cilium</strong>, CNI</td></tr>
+<tr><td>Orchestration &amp; Management</td><td><strong>Kubernetes</strong>, <strong>CoreDNS</strong>, <strong>Envoy</strong>, <strong>Istio</strong>, <strong>Linkerd</strong>, <strong>etcd</strong>, gRPC</td></tr>
+<tr><td>App Definition &amp; Development</td><td><strong>Helm</strong>, <strong>Argo</strong>, <strong>Flux</strong>, <strong>KEDA</strong>, <strong>CloudEvents</strong>, Backstage</td></tr>
+<tr><td>Observability &amp; Analysis</td><td><strong>Prometheus</strong>, <strong>Jaeger</strong>, <strong>Fluentd</strong>, OpenTelemetry, Cortex, Thanos</td></tr>
+<tr><td>Platform</td><td>Distributions Kubernetes certifiées, PaaS, services managés</td></tr>
+</table></div>
+<p class="notice">Les niveaux évoluent avec le temps : vérifie la page du projet sur <code>cncf.io/projects</code> pour son statut actuel.</p>
+
+<h2>🔍 L'exemple concret : comment Jade choisit</h2>
+<ol>
+<li>Elle filtre le Landscape sur « Observability ».</li>
+<li>Elle repère les projets <strong>gradués</strong> : Prometheus pour les métriques, Jaeger pour les traces, Fluentd pour les logs. Et OpenTelemetry, devenu le standard de l'instrumentation, même si son statut est à vérifier sur la page du projet.</li>
+<li>Elle regarde l'activité (contributeurs, versions récentes) et les utilisateurs de référence.</li>
+<li>Décision : Prometheus + Grafana pour les métriques, OpenTelemetry pour instrumenter les services.</li>
+</ol>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>L'ordre des niveaux</strong> : Sandbox → Incubating → Graduated.</li>
+<li><strong>Le Landscape ne contient pas que des projets CNCF</strong> : il y a aussi des produits commerciaux et des projets hébergés ailleurs.</li>
+<li>« Graduated » ne veut pas dire « terminé » : le projet continue d'évoluer. Et un projet en sandbox n'est pas forcément mauvais, il est juste jeune.</li>
+<li>La CNCF ne vend pas de logiciel : elle héberge des projets et en garantit la neutralité.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>CNCF = fondation neutre, membre de la Linux Foundation, qui héberge les projets cloud native.</li>
+<li>Maturité : <strong>Sandbox</strong> → <strong>Incubating</strong> → <strong>Graduated</strong>, décidée par le <strong>TOC</strong>.</li>
+<li>Le <strong>Landscape</strong> cartographie tout l'écosystème, par catégories.</li>
+<li>Gradués à connaître : Kubernetes, Prometheus, Envoy, CoreDNS, containerd, etcd, Helm, Argo, Flux, Istio, Linkerd, Harbor, Jaeger, Cilium…</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as croisé la plupart de ces projets dans le cours. Le rôle du TOC sera détaillé dans <span class="spiral">🔁 Gouvernance de la CNCF</span>. 🎉 Fin de ce sous-domaine ! Jade a choisi ses outils d'observabilité. Il est temps de comprendre l'<strong>observabilité</strong> elle-même.</p></div>
+</main>
+</body>
+</html>

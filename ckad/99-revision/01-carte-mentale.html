@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La carte mentale · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/99-revision/01-carte-mentale"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Révision</span></div>
+<h1>La carte mentale</h1>
+<p class="lead">Toute la CKAD sur une page : la vie du service <code>fidelite</code>, puis les cinq domaines et leurs gestes clés (chaque notion est un lien), et enfin les confusions à éviter le jour J.</p>
+
+<h2>🗺️ La vie d'une application, domaine par domaine</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Les cinq domaines dans la vie de l'application">
+  <rect class="cp" x="10" y="20" width="125" height="90" rx="8"/><text class="t tb" x="72" y="42">D1 · Build</text><text class="t ts" x="72" y="62">image, workload,</text><text class="t ts" x="72" y="78">multi-conteneurs,</text><text class="t ts" x="72" y="94">volumes</text>
+  <rect class="rd" x="145" y="20" width="125" height="90" rx="8"/><text class="t tb" x="207" y="42">D4 · Config</text><text class="t ts" x="207" y="62">ConfigMap, Secret,</text><text class="t ts" x="207" y="78">ressources, SA,</text><text class="t ts" x="207" y="94">RBAC, sécurité</text>
+  <rect class="nd" x="280" y="20" width="125" height="90" rx="8"/><text class="t tb" x="342" y="42">D2 · Deploy</text><text class="t ts" x="342" y="62">rolling, blue/green,</text><text class="t ts" x="342" y="78">canary, Helm,</text><text class="t ts" x="342" y="94">Kustomize</text>
+  <rect class="pu" x="415" y="20" width="125" height="90" rx="8"/><text class="t tb" x="477" y="42">D5 · Network</text><text class="t ts" x="477" y="62">Service, DNS,</text><text class="t ts" x="477" y="78">Ingress,</text><text class="t ts" x="477" y="94">NetworkPolicy</text>
+  <rect class="pd" x="550" y="20" width="125" height="90" rx="8"/><text class="t tb" x="612" y="42">D3 · Observe</text><text class="t ts" x="612" y="62">probes, logs, top,</text><text class="t ts" x="612" y="78">dépréciations,</text><text class="t ts" x="612" y="94">débogage</text>
+  <path class="ln" d="M135,65 H142"/><path class="ln" d="M270,65 H277"/><path class="ln" d="M405,65 H412"/><path class="ln" d="M540,65 H547"/>
+  <rect class="gr" x="10" y="140" width="665" height="70" rx="8"/><text class="t tb" x="342" y="163">Le réflexe de chaque tâche</text>
+  <text class="t ts" x="342" y="185">lire (hôte, namespace, noms) → ssh → générer (create … $do) → modifier → apply → vérifier (get, describe, logs) → exit</text>
+  <text class="t ts" x="342" y="202">poids : D4 25 % · D1 20 % · D2 20 % · D5 20 % · D3 15 %</text>
+</svg>
+<figcaption>Construire, configurer, déployer, exposer, observer : l'ordre du cours, et celui de la vie d'une application.</figcaption>
+</figure>
+
+<h2>🧠 Les cinq domaines</h2>
+<div class="mindmap">
+<div class="mm-domain"><h3>Domaine 1 · Application Design and Build <span class="badge">20 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>1.1 Images</b><ul>
+<li><a href="../01-application-design-and-build/01-container-images/01-un-bon-dockerfile.html">dépendances avant code, multi-étapes, USER</a></li>
+<li><a href="../01-application-design-and-build/01-container-images/02-construire-taguer-pousser.html">build -t, tag, push, save -o</a></li>
+<li><a href="../01-application-design-and-build/01-container-images/03-modifier-une-image.html">FROM l'image existante, inspect</a></li></ul></div>
+<div class="mm-sub"><b>1.2 Workloads</b><ul>
+<li><a href="../01-application-design-and-build/02-workload-resources/01-choisir-la-bonne-ressource.html">se termine ? un par node ? identité ?</a></li>
+<li><a href="../01-application-design-and-build/02-workload-resources/02-deployment-au-clavier.html">create deploy, set image, scale</a></li>
+<li><a href="../01-application-design-and-build/02-workload-resources/03-daemonset-et-statefulset.html">DaemonSet/StatefulSet depuis un Deployment</a></li>
+<li><a href="../01-application-design-and-build/02-workload-resources/04-job-et-cronjob.html">completions, parallelism, backoffLimit, concurrencyPolicy</a></li></ul></div>
+<div class="mm-sub"><b>1.3 Multi-conteneurs</b><ul>
+<li><a href="../01-application-design-and-build/03-multi-container-pods/01-init-containers.html">init : avant, dans l'ordre</a></li>
+<li><a href="../01-application-design-and-build/03-multi-container-pods/02-sidecars.html">sidecar natif : restartPolicy: Always</a></li>
+<li><a href="../01-application-design-and-build/03-multi-container-pods/03-ambassador-et-adapter.html">ambassador (sortant), adapter (traduction)</a></li></ul></div>
+<div class="mm-sub"><b>1.4 Volumes</b><ul>
+<li><a href="../01-application-design-and-build/04-volumes/01-volumes-ephemeres.html">emptyDir, configMap, projected</a></li>
+<li><a href="../01-application-design-and-build/04-volumes/02-pvc-cote-developpeur.html">PVC + claimName, accessModes</a></li>
+<li><a href="../01-application-design-and-build/04-volumes/03-statefulset-et-stockage.html">volumeClaimTemplates</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 4 · Environment, Configuration and Security <span class="badge">25 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>4.1 CRD et Operators</b><ul>
+<li><a href="../04-application-environment-configuration-and-security/01-crd-and-operators/01-les-crd.html">pluriel.groupe, groupe/version</a></li>
+<li><a href="../04-application-environment-configuration-and-security/01-crd-and-operators/02-les-operators.html">CR + contrôleur qui réconcilie</a></li></ul></div>
+<div class="mm-sub"><b>4.2 AuthN, AuthZ, admission</b><ul>
+<li><a href="../04-application-environment-configuration-and-security/02-authn-authz-admission/01-le-parcours-d-une-requete.html">401 → 403 → admission ; contextes</a></li>
+<li><a href="../04-application-environment-configuration-and-security/02-authn-authz-admission/02-rbac-pour-le-developpeur.html">create role / rolebinding, auth can-i</a></li></ul></div>
+<div class="mm-sub"><b>4.3 et 4.5 Ressources</b><ul>
+<li><a href="../04-application-environment-configuration-and-security/03-requests-limits-quotas/01-requests-limits-et-qos.html">OOMKilled vs throttling, QoS</a></li>
+<li><a href="../04-application-environment-configuration-and-security/03-requests-limits-quotas/02-quotas-et-limitrange.html">create quota, LimitRange default</a></li>
+<li><a href="../04-application-environment-configuration-and-security/05-resource-requirements/01-dimensionner-son-application.html">m, Mi, top, set resources</a></li></ul></div>
+<div class="mm-sub"><b>4.4 et 4.6 ConfigMaps et Secrets</b><ul>
+<li><a href="../04-application-environment-configuration-and-security/04-configmaps/01-creer-des-configmaps.html">literal, file (clé = nom), env-file</a></li>
+<li><a href="../04-application-environment-configuration-and-security/04-configmaps/02-consommer-des-configmaps.html">env, envFrom, volume, subPath</a></li>
+<li><a href="../04-application-environment-configuration-and-security/06-secrets/01-creer-des-secrets.html">generic, tls, docker-registry, base64 -d</a></li>
+<li><a href="../04-application-environment-configuration-and-security/06-secrets/02-consommer-des-secrets.html">secretName, imagePullSecrets</a></li></ul></div>
+<div class="mm-sub"><b>4.7 ServiceAccounts</b><ul>
+<li><a href="../04-application-environment-configuration-and-security/07-serviceaccounts/01-le-serviceaccount-de-l-application.html">serviceAccountName, set serviceaccount</a></li>
+<li><a href="../04-application-environment-configuration-and-security/07-serviceaccounts/02-jetons-et-acces-a-l-api.html">automount false, create token</a></li></ul></div>
+<div class="mm-sub"><b>4.8 Sécurité</b><ul>
+<li><a href="../04-application-environment-configuration-and-security/08-application-security/01-securitycontext.html">Pod : fsGroup ; conteneur : capabilities, readOnly</a></li>
+<li><a href="../04-application-environment-configuration-and-security/08-application-security/02-capabilities-et-pod-security.html">drop ALL, restricted</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 2 · Application Deployment <span class="badge">20 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>2.1 Stratégies</b><ul>
+<li><a href="../02-application-deployment/01-deployment-strategies/01-blue-green.html">blue/green : changer le selector du Service</a></li>
+<li><a href="../02-application-deployment/01-deployment-strategies/02-canary.html">canary : label commun, ratio de réplicas</a></li></ul></div>
+<div class="mm-sub"><b>2.2 Rolling updates</b><ul>
+<li><a href="../02-application-deployment/02-rolling-updates/01-le-rolling-update-en-detail.html">maxSurge, maxUnavailable</a></li>
+<li><a href="../02-application-deployment/02-rolling-updates/02-historique-et-rollback.html">history, undo --to-revision, pause</a></li></ul></div>
+<div class="mm-sub"><b>2.3 Helm</b><ul>
+<li><a href="../02-application-deployment/03-helm/01-charts-et-depots.html">repo add/update, search, list -A</a></li>
+<li><a href="../02-application-deployment/03-helm/02-installer-et-configurer.html">install release chart -n --set -f</a></li>
+<li><a href="../02-application-deployment/03-helm/03-mettre-a-jour-et-revenir.html">upgrade, history, rollback, uninstall</a></li></ul></div>
+<div class="mm-sub"><b>2.4 Kustomize</b><ul>
+<li><a href="../02-application-deployment/04-kustomize/01-base-et-overlays.html">resources, namespace, images, apply -k</a></li>
+<li><a href="../02-application-deployment/04-kustomize/02-patches-et-generateurs.html">patches, configMapGenerator</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 5 · Services and Networking <span class="badge">20 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>5.1 NetworkPolicies</b><ul>
+<li><a href="../05-services-and-networking/01-networkpolicies/01-ecrire-une-networkpolicy.html">ET vs OU, DNS en egress</a></li>
+<li><a href="../05-services-and-networking/01-networkpolicies/02-tester-et-depanner.html">tester avec --labels, timeout vs refused</a></li></ul></div>
+<div class="mm-sub"><b>5.2 Services</b><ul>
+<li><a href="../05-services-and-networking/02-services/01-exposer-avec-un-service.html">expose --port --target-port --type</a></li>
+<li><a href="../05-services-and-networking/02-services/02-dns-et-endpoints.html">svc.ns.svc.cluster.local, EndpointSlices</a></li>
+<li><a href="../05-services-and-networking/02-services/03-depanner-un-service.html">nom → selector → readiness → port → netpol</a></li></ul></div>
+<div class="mm-sub"><b>5.3 Ingress</b><ul>
+<li><a href="../05-services-and-networking/03-ingress/01-regles-ingress.html">create ingress --rule="host/path*=svc:port"</a></li>
+<li><a href="../05-services-and-networking/03-ingress/02-tls-et-classes.html">tls secretName ; 404 vs 503</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 3 · Observability and Maintenance <span class="badge">15 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>3.1 Dépréciations</b><ul>
+<li><a href="../03-application-observability-and-maintenance/01-api-deprecations/01-versions-d-api.html">alpha, beta (9 mois / 3 versions), GA</a></li>
+<li><a href="../03-application-observability-and-maintenance/01-api-deprecations/02-migrer-un-manifeste.html">convert, explain, --dry-run=server</a></li></ul></div>
+<div class="mm-sub"><b>3.2 Probes</b><ul>
+<li><a href="../03-application-observability-and-maintenance/02-probes/01-les-trois-probes.html">startup, liveness (redémarre), readiness (trafic)</a></li>
+<li><a href="../03-application-observability-and-maintenance/02-probes/02-regler-ses-probes.html">10 s, 1 s, 3 échecs</a></li></ul></div>
+<div class="mm-sub"><b>3.3 et 3.4 Surveiller et lire</b><ul>
+<li><a href="../03-application-observability-and-maintenance/03-cli-monitoring/01-surveiller-au-clavier.html">-w, jsonpath, custom-columns, sort-by, events</a></li>
+<li><a href="../03-application-observability-and-maintenance/04-container-logs/01-lire-les-logs.html">logs -c --previous -l --prefix</a></li></ul></div>
+<div class="mm-sub"><b>3.5 Débogage</b><ul>
+<li><a href="../03-application-observability-and-maintenance/05-debugging/01-la-methode.html">statut → commande</a></li>
+<li><a href="../03-application-observability-and-maintenance/05-debugging/02-exec-debug-copie.html">debug --target, --copy-to, node/</a></li>
+<li><a href="../03-application-observability-and-maintenance/05-debugging/03-enquetes-fidelite.html">les enquêtes du programme fidélité</a></li></ul></div>
+</div></div>
+</div>
+
+<h2>⚠️ Les confusions qui coûtent des points</h2>
+<div class="table-wrap"><table>
+<tr><th>On confond…</th><th>…la bonne réponse</th></tr>
+<tr><td><code>command</code> / <code>args</code></td><td>command remplace l'ENTRYPOINT, args remplace le CMD</td></tr>
+<tr><td>label du Deployment / label des Pods</td><td>les Pods prennent <code>spec.template.metadata.labels</code></td></tr>
+<tr><td><code>--from-file</code> / <code>--from-env-file</code></td><td>une clé (nom du fichier) / une clé par ligne</td></tr>
+<tr><td>volume <code>configMap.name</code> / <code>secret.secretName</code></td><td>name pour un ConfigMap, secretName pour un Secret</td></tr>
+<tr><td>LimitRange <code>default</code> / <code>defaultRequest</code></td><td>limits par défaut / requests par défaut</td></tr>
+<tr><td><code>--serviceaccount=nom</code></td><td><code>--serviceaccount=namespace:nom</code></td></tr>
+<tr><td>Pod : fsGroup / conteneur : capabilities</td><td>fsGroup au niveau Pod ; capabilities, readOnlyRootFilesystem, allowPrivilegeEscalation au niveau conteneur</td></tr>
+<tr><td>liveness / readiness</td><td>redémarrer / retirer du trafic</td></tr>
+<tr><td>port du Service / port du conteneur</td><td>Ingress → port du Service ; NetworkPolicy → port du conteneur</td></tr>
+<tr><td><code>helm install chart release</code></td><td><code>helm install release chart</code></td></tr>
+<tr><td><code>kubectl apply -f dossier</code> (Kustomize)</td><td><code>kubectl apply -k dossier</code></td></tr>
+<tr><td><code>kubectl logs</code> après un crash</td><td><code>kubectl logs --previous</code></td></tr>
+</table></div>
+</main>
+</body>
+</html>

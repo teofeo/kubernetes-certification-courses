@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les référentiels de conformité · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/06-compliance-and-security-frameworks/01-compliance-frameworks/01-referentiels-de-conformite"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les référentiels de conformité</h1>
+<p class="lead">Un référentiel de conformité est une liste d'exigences reconnue. Certains sont des <strong>guides techniques</strong> (comment configurer), d'autres des <strong>normes de management</strong> (comment organiser la sécurité), d'autres des <strong>obligations</strong> légales ou contractuelles.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Bruno : « Le client veut “PCI DSS” parce qu'on traite des cartes bancaires, “RGPD” parce qu'on a des données de clients européens, et “CIS” pour le cluster. C'est trois fois la même chose ? » Inès : « Non. Trois niveaux différents. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois familles</span>
+<ul>
+<li><strong>Guides techniques de durcissement</strong> : CIS Benchmarks (Kubernetes, Docker, OS), guide NSA/CISA, Pod Security Standards. Ils disent <em>quoi régler</em>.</li>
+<li><strong>Cadres de contrôles et normes de management</strong> : NIST SP 800-53 (catalogue de contrôles), NIST Cybersecurity Framework (CSF), NIST SP 800-190 (conteneurs), <strong>ISO/IEC 27001</strong> (système de management de la sécurité, certifiable), <strong>SOC 2</strong> (rapport d'audit sur les contrôles d'un prestataire).</li>
+<li><strong>Obligations sectorielles et légales</strong> : <strong>PCI DSS</strong> (données de cartes bancaires), <strong>HIPAA</strong> (santé, États-Unis), <strong>RGPD/GDPR</strong> (données personnelles, UE), FedRAMP (cloud pour l'administration américaine).</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Trois niveaux de référentiels, du technique au réglementaire">
+  <rect class="pu" x="10" y="10" width="660" height="60" rx="12"/><text class="t tb" x="340" y="34">Obligations : PCI DSS · HIPAA · RGPD · FedRAMP</text><text class="t ts" x="340" y="54">« ce que la loi ou le contrat exige »</text>
+  <rect class="cp" x="60" y="80" width="560" height="60" rx="12"/><text class="t tb" x="340" y="104">Cadres : ISO 27001 · SOC 2 · NIST 800-53 / CSF / 800-190</text><text class="t ts" x="340" y="124">« comment organiser et prouver ses contrôles »</text>
+  <rect class="nd" x="120" y="150" width="440" height="60" rx="12"/><text class="t tb" x="340" y="174">Guides techniques : CIS Benchmark · NSA/CISA · PSS</text><text class="t ts" x="340" y="194">« quoi régler concrètement »</text>
+</svg>
+<figcaption>Les guides techniques fournissent les preuves concrètes des exigences des niveaux supérieurs.</figcaption>
+</figure>
+
+<h2>Zoom sur le CIS Kubernetes Benchmark</h2>
+<ul>
+<li>Publié par le <strong>Center for Internet Security</strong>, par version de Kubernetes et pour certaines distributions (EKS, GKE, AKS…).</li>
+<li>Organisé par composant : control plane (API server, controller manager, scheduler, etcd), worker nodes (kubelet, fichiers de configuration), politiques (RBAC, Pod Security, NetworkPolicy, Secrets).</li>
+<li>Deux niveaux : <strong>Level 1</strong> (essentiel, peu d'impact) et <strong>Level 2</strong> (défense en profondeur, plus contraignant).</li>
+<li>Chaque recommandation : <em>audit</em> (comment vérifier) et <em>remediation</em> (comment corriger). Vérifiable automatiquement avec <strong>kube-bench</strong>.</li>
+</ul>
+
+<h2>🔍 L'exemple concret : relier une exigence à une preuve</h2>
+<div class="table-wrap"><table>
+<tr><th>Exigence (exemple)</th><th>Contrôle dans le cluster</th><th>Preuve</th></tr>
+<tr><td>PCI DSS : restreindre l'accès aux données de cartes au strict nécessaire</td><td>RBAC minimal, namespace et nodes dédiés au paiement, NetworkPolicies</td><td>Export RBAC, rapport Kubescape</td></tr>
+<tr><td>PCI DSS : journaliser les accès</td><td>Audit de l'API server, logs applicatifs</td><td>Politique d'audit, SIEM</td></tr>
+<tr><td>RGPD : protéger les données personnelles</td><td>Chiffrement au repos et en transit</td><td>StorageClass chiffrée, mTLS STRICT</td></tr>
+<tr><td>ISO 27001 : gérer les vulnérabilités</td><td>Scan des images en CI et en continu</td><td>Rapports Trivy</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Conforme ≠ sécurisé</strong> : la conformité est un minimum vérifié à un instant donné.</li>
+<li>Le CIS Benchmark est un <strong>guide</strong> ; ISO 27001 est une <strong>norme certifiable</strong> ; SOC 2 est un <strong>rapport d'audit</strong> ; PCI DSS est une <strong>obligation</strong> du secteur bancaire.</li>
+<li>Sur un cluster managé, une partie des recommandations CIS (control plane) relève du fournisseur.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Technique : CIS Benchmark (Level 1/2, kube-bench), NSA/CISA.</li>
+<li>Cadres : NIST (800-53, CSF, 800-190), ISO 27001, SOC 2.</li>
+<li>Obligations : PCI DSS (cartes), HIPAA (santé US), RGPD (données personnelles UE).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est l'approfondissement du <span class="spiral">🔁 panorama des référentiels</span> (1.3). Les outils de vérification automatique sont en 6.4.</p></div>
+</main>
+</body>
+</html>

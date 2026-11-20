@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sous le capot : namespaces et cgroups · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/01-containerization/04-sous-le-capot-namespaces-cgroups"></script>
+</head>
+<body>
+<main class="content">
+<h1>Sous le capot : namespaces et cgroups</h1>
+<p class="lead">Un conteneur n'est pas un objet magique. C'est un processus Linux normal, à qui le noyau met des <strong>œillères</strong> et un <strong>régime</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade est méfiante : « Si tous les conteneurs partagent le même noyau, qu'est-ce qui empêche le conteneur <code>paiement</code> de voir les fichiers de <code>commandes</code> ? Ou de manger toute la mémoire du serveur, comme le soir de la finale ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Le noyau Linux fournit deux mécanismes, et un conteneur n'est rien d'autre que leur combinaison :</p>
+<ul>
+<li>Les <strong>namespaces</strong> limitent <strong>ce que le processus voit</strong> : ses propres processus, sa propre carte réseau, son propre système de fichiers, son propre nom de machine. Ce sont les <em>œillères</em>.</li>
+<li>Les <strong>cgroups</strong> (<em>control groups</em>) limitent <strong>ce que le processus consomme</strong> : CPU, mémoire, entrées/sorties disque. C'est le <em>régime</em>.</li>
+</ul>
+</div>
+
+<h2>Les principaux namespaces</h2>
+<div class="table-wrap"><table>
+<tr><th>Namespace</th><th>Ce qu'il isole</th><th>Effet dans le conteneur</th></tr>
+<tr><td><code>pid</code></td><td>Les numéros de processus</td><td>L'application se voit comme le processus n° 1, et ne voit pas les autres.</td></tr>
+<tr><td><code>net</code></td><td>Le réseau</td><td>Ses propres interfaces, son adresse IP, ses ports.</td></tr>
+<tr><td><code>mnt</code></td><td>Les points de montage</td><td>Son propre système de fichiers (celui de l'image).</td></tr>
+<tr><td><code>uts</code></td><td>Le nom de la machine</td><td>Son propre <em>hostname</em>.</td></tr>
+<tr><td><code>ipc</code></td><td>La mémoire partagée entre processus</td><td>Pas d'accès aux échanges des autres.</td></tr>
+<tr><td><code>user</code></td><td>Les identifiants d'utilisateurs</td><td>« root » dans le conteneur peut être un utilisateur sans droits sur l'hôte.</td></tr>
+</table></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Namespaces et cgroups autour de processus">
+  <rect class="cp" x="10" y="200" width="660" height="38" rx="8"/><text class="t" x="340" y="224">Noyau Linux partagé : il applique namespaces et cgroups</text>
+  <rect class="pd" x="30" y="30" width="290" height="150" rx="10"/>
+  <text class="t tb to" x="175" y="54">conteneur « commandes »</text>
+  <text class="t ts" x="175" y="78">voit : PID 1 = python app.py</text>
+  <text class="t ts" x="175" y="96">IP 10.0.0.5 · hostname commandes</text>
+  <rect class="gr" x="55" y="112" width="240" height="50" rx="6"/>
+  <text class="t ts" x="175" y="132">cgroup : max 1 CPU</text>
+  <text class="t ts" x="175" y="150">max 512 Mo de mémoire</text>
+  <rect class="pd" x="360" y="30" width="290" height="150" rx="10"/>
+  <text class="t tb to" x="505" y="54">conteneur « paiement »</text>
+  <text class="t ts" x="505" y="78">voit : PID 1 = java -jar pay.jar</text>
+  <text class="t ts" x="505" y="96">IP 10.0.0.6 · hostname paiement</text>
+  <rect class="gr" x="385" y="112" width="240" height="50" rx="6"/>
+  <text class="t ts" x="505" y="132">cgroup : max 2 CPU</text>
+  <text class="t ts" x="505" y="150">max 1 Go de mémoire</text>
+  <path class="lnr" d="M322,105 H356"/><text class="t tr ts" x="339" y="122">✗</text>
+</svg>
+<figcaption>Chaque conteneur a sa « vue » du système (namespaces) et ses limites de ressources (cgroups). Tous tournent sur le même noyau.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ docker run -d --name commandes --memory 512m --cpus 1 registry.cloudpizza.fr/commandes:1.1
+# --memory et --cpus : Docker crée un cgroup avec ces limites
+
+$ docker exec commandes ps aux          # on regarde les processus DEPUIS le conteneur
+PID   USER     COMMAND
+1     app      python app.py             # il ne voit que lui-même : namespace pid
+27    app      ps aux
+
+$ ps aux | grep app.py                  # depuis la machine hôte
+app   48213  ...  python app.py          # c'est un processus normal, avec un autre numéro
+</code></pre>
+<p>Que se passe-t-il si <code>commandes</code> dépasse 512 Mo ? Le noyau <strong>tue le processus</strong> : c'est l'<strong>OOM kill</strong> (<em>Out Of Memory</em>). Le conteneur s'arrête, mais les autres services sont protégés. Le soir de la finale, ce mécanisme aurait évité que tout le serveur tombe.</p>
+
+<h2>D'autres protections</h2>
+<ul>
+<li><strong>Capabilities</strong> : le pouvoir de « root » est découpé en petits droits (changer l'heure, gérer le réseau…). Un conteneur n'en reçoit qu'une partie.</li>
+<li><strong>seccomp</strong> : filtre les appels système autorisés vers le noyau.</li>
+<li><strong>AppArmor / SELinux</strong> : règles d'accès supplémentaires imposées par l'hôte.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Namespaces Linux ≠ namespaces Kubernetes.</strong> Même mot, idées différentes. Les namespaces Kubernetes servent à <em>ranger</em> des objets dans un cluster (domaine Administration). Rien à voir avec l'isolation du noyau.</li>
+<li><strong>Namespaces = visibilité, cgroups = ressources.</strong> C'est l'inversion la plus fréquente dans les questions.</li>
+<li>L'isolation reste plus faible qu'une VM : une faille du noyau touche tous les conteneurs de la machine.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Un conteneur = un <strong>processus Linux</strong> + des <strong>namespaces</strong> + des <strong>cgroups</strong>.</li>
+<li><strong>Namespaces</strong> : ce que le processus <em>voit</em> (pid, net, mnt, uts, ipc, user).</li>
+<li><strong>cgroups</strong> : ce qu'il <em>consomme</em> (CPU, mémoire, I/O). Un dépassement de mémoire provoque un <strong>OOM kill</strong>.</li>
+<li>Capabilities, seccomp et AppArmor/SELinux renforcent l'isolation.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Dans Kubernetes, on n'écrira jamais <code>--memory</code> à la main : on déclarera des <strong>requests et limits</strong> dans le YAML <span class="spiral">🔁 Scheduling</span>, et Kubernetes créera les cgroups pour nous. L'état <code>OOMKilled</code> reviendra en <span class="spiral">🔁 Troubleshooting</span>. En KCSA, on durcira tout ça avec le <code>securityContext</code>. Mais qui crée concrètement ces namespaces et cgroups ? C'est le <strong>runtime</strong>.</p></div>
+</main>
+</body>
+</html>

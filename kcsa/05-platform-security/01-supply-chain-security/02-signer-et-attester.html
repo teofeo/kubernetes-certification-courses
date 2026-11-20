@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signer et attester avec Sigstore · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/01-supply-chain-security/02-signer-et-attester"></script>
+</head>
+<body>
+<main class="content">
+<h1>Signer et attester avec Sigstore</h1>
+<p class="lead">Signer une image, c'est permettre à quiconque de vérifier <strong>qui</strong> l'a produite et qu'elle n'a <strong>pas été modifiée</strong>. Sigstore a rendu cette signature simple, y compris sans gérer de clés.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès veut une règle simple : « Le cluster n'exécute que des images signées par <em>notre</em> pipeline de CI. » Jade : « Il va falloir gérer des clés privées, les protéger, les faire tourner… » Inès : « Pas forcément. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les trois briques de Sigstore</span>
+<ul>
+<li><strong>cosign</strong> : l'outil qui signe et vérifie les images (et attache des attestations) dans le registre OCI.</li>
+<li><strong>Fulcio</strong> : une autorité de certification qui délivre un certificat <strong>de quelques minutes</strong> à partir d'une identité <strong>OIDC</strong> (compte de la CI, e-mail). C'est la signature <strong>keyless</strong> : pas de clé longue durée à protéger.</li>
+<li><strong>Rekor</strong> : un <strong>journal de transparence</strong> public et infalsifiable qui enregistre chaque signature, avec son horodatage.</li>
+</ul>
+<p>Alternative : <strong>Notary Project</strong> (Notation), un autre standard de signature d'artefacts OCI, projet CNCF.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Signature keyless avec cosign, Fulcio et Rekor">
+  <rect class="cp" x="10" y="80" width="140" height="60" rx="10"/><text class="t tb" x="80" y="104">CI</text><text class="t ts" x="80" y="122">cosign sign</text>
+  <rect class="nd" x="220" y="10" width="160" height="56" rx="10"/><text class="t tb" x="300" y="34">Fulcio</text><text class="t ts" x="300" y="52">certificat 10 min (OIDC)</text>
+  <rect class="b" x="220" y="160" width="160" height="56" rx="10"/><text class="t tb" x="300" y="184">Rekor</text><text class="t ts" x="300" y="202">journal de transparence</text>
+  <rect class="pu" x="450" y="80" width="220" height="60" rx="10"/><text class="t tb" x="560" y="104">registre</text><text class="t ts" x="560" y="122">image + signature (OCI)</text>
+  <path class="ln" d="M150,95 C185,95 190,40 216,38"/><path class="ln" d="M150,125 C185,125 190,185 216,188"/><path class="ln" d="M150,110 H446"/>
+  <text class="t ts" x="300" y="100">① identité OIDC → certificat</text><text class="t ts" x="300" y="140">② signature enregistrée</text>
+</svg>
+<figcaption>Pas de clé privée durable : l'identité du pipeline est prouvée au moment de signer, et tout est journalisé.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+# dans la CI : signature keyless (l'identité OIDC du pipeline sert de preuve)
+$ cosign sign registry.cloudpizza.fr/livraison@sha256:9f2c…
+
+# attacher un SBOM et une provenance comme attestations signées
+$ cosign attest --type cyclonedx --predicate sbom.json registry.cloudpizza.fr/livraison@sha256:9f2c…
+
+# vérification : signée par le pipeline de CloudPizza, et par lui seul
+$ cosign verify registry.cloudpizza.fr/livraison@sha256:9f2c… \
+    --certificate-identity-regexp 'https://ci.cloudpizza.fr/.*' \
+    --certificate-oidc-issuer https://ci.cloudpizza.fr
+Verification for registry.cloudpizza.fr/livraison@sha256:9f2c… --
+The following checks were performed: the cosign claims were validated,
+existence of the claims in the transparency log was verified offline…
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Une signature prouve l'<strong>origine</strong> et l'<strong>intégrité</strong>, pas l'absence de vulnérabilités.</li>
+<li>Signer un <strong>tag</strong> n'a pas de sens durable : on signe un <strong>digest</strong>.</li>
+<li>Signer ne sert à rien si personne ne <strong>vérifie</strong> : la vérification doit être imposée à l'admission (5.7).</li>
+<li>Sigstore est un projet de l'<strong>OpenSSF</strong> (Linux Foundation), pas de la CNCF.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>cosign</strong> signe/vérifie ; <strong>Fulcio</strong> délivre des certificats courts via OIDC (keyless) ; <strong>Rekor</strong> journalise.</li>
+<li>On signe des digests et on attache des attestations (SBOM, provenance).</li>
+<li>Alternative : Notary Project (Notation).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>La vérification se fait à l'<strong>admission</strong> (5.7). Les signatures sont stockées dans le <strong>registre</strong> (5.2). SBOM et provenance reviennent avec <span class="spiral">🔁 SLSA</span> (6.3).</p></div>
+</main>
+</body>
+</html>

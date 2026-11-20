@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atelier : lire YAML et sorties (KCNA) · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcna/99-revision/04-atelier-lecture"></script>
+<script src="../../assets/js/questions/kcna/1-1-core-concepts.js" defer></script>
+<script src="../../assets/js/questions/kcna/1-2-administration.js" defer></script>
+<script src="../../assets/js/questions/kcna/1-3-scheduling.js" defer></script>
+<script src="../../assets/js/questions/kcna/1-4-containerization.js" defer></script>
+<script src="../../assets/js/questions/kcna/2-1-networking.js" defer></script>
+<script src="../../assets/js/questions/kcna/2-2-security.js" defer></script>
+<script src="../../assets/js/questions/kcna/2-3-troubleshooting.js" defer></script>
+<script src="../../assets/js/questions/kcna/2-4-storage.js" defer></script>
+<script src="../../assets/js/questions/kcna/3-1-application-delivery.js" defer></script>
+<script src="../../assets/js/questions/kcna/3-2-debugging.js" defer></script>
+<script src="../../assets/js/questions/kcna/4-1-observability.js" defer></script>
+<script src="../../assets/js/questions/kcna/4-2-ecosystem-principles.js" defer></script>
+<script src="../../assets/js/questions/kcna/4-3-community-collaboration.js" defer></script>
+<script src="../../assets/js/questions/kcna/lecture.js" defer></script>
+<script src="../../assets/js/quiz.js" defer></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCNA · Révision</span></div>
+<h1>🔬 Atelier : lire du YAML et des sorties</h1>
+<p class="lead">Ici, pas de définition à réciter : on te montre un manifeste ou la sortie d'une commande, et tu dois dire ce qui cloche, ce qui va se passer ou ce que ça signifie.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade : « Le jour où ça casse, personne ne te demande la définition d'un Pod. On te colle un YAML ou une sortie de <code>kubectl</code> sous le nez, et on te demande : <em>alors ?</em> » Sofia : « C'est aussi exactement ce qui t'attend en CKAD et en CKA. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 Deux types d'exercices</span>
+<ul>
+<li><strong>📄 Lire un fichier</strong> (manifeste YAML, Dockerfile, configuration, requête) (<span data-quiz="count" data-course="kcna" data-tag="yaml">…</span> questions) : trouver l'erreur, prévoir le comportement, repérer le réglage dangereux.</li>
+<li><strong>🖥️ Lire une sortie</strong> (<span data-quiz="count" data-course="kcna" data-tag="sortie">…</span> questions) : <code>get</code>, <code>describe</code>, événements, logs… et en tirer un diagnostic.</li>
+</ul>
+<p>Ces questions font aussi partie des quiz de chaque sous-domaine, de l'examen blanc et de la page « Mes erreurs ». Raccourcis : <kbd>1</kbd>…<kbd>4</kbd> pour répondre, <kbd>Entrée</kbd> pour valider.</p>
+</div>
+
+<h2>📄 + 🖥️ Tout l'atelier</h2>
+<div data-quiz="tag" data-course="kcna" data-tag="yaml,sortie"></div>
+
+<h2>📄 Seulement les fichiers</h2>
+<div data-quiz="tag" data-course="kcna" data-tag="yaml"></div>
+
+<h2>🖥️ Seulement les sorties de commandes</h2>
+<div data-quiz="tag" data-course="kcna" data-tag="sortie"></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les manifestes de cet atelier viennent du <a href="../../cloudpizza/depot.html">dépôt Git de CloudPizza</a>. Pour enchaîner plusieurs indices dans une vraie panne, essaie les <a href="../../cloudpizza/enquetes.html">enquêtes interactives</a>.</p></div>
+</main>
+</body>
+</html>

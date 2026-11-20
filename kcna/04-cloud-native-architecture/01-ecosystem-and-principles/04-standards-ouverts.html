@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les standards ouverts · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/01-ecosystem-and-principles/04-standards-ouverts"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les standards ouverts</h1>
+<p class="lead">Si chaque brique parle une langue commune, on peut en changer sans tout reconstruire. C'est ce qui rend l'écosystème cloud native si riche… et si peu captif.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza envisage de quitter son fournisseur cloud pour un autre, moins cher. Bruno s'inquiète : « On va devoir tout réécrire ? » Jade le rassure : grâce aux standards, les images, les manifestes, le réseau et les métriques fonctionnent partout.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>standard ouvert</strong> est une spécification publique, définie en commun, que tout le monde peut implémenter. Kubernetes en a fait un principe d'architecture : plutôt que d'intégrer chaque technologie, il définit des <strong>interfaces</strong> et laisse l'écosystème fournir les implémentations.</p>
+<p>Résultats : <strong>interopérabilité</strong> (les briques s'assemblent), <strong>portabilité</strong> (on change de cloud ou d'outil), <strong>pas d'enfermement</strong> chez un fournisseur (<em>vendor lock-in</em>), et de l'<strong>innovation</strong> (chacun peut proposer une meilleure implémentation).</p>
+</div>
+
+<h2>🗺️ Le schéma : Kubernetes et ses prises standard</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Interfaces standard autour de Kubernetes">
+  <rect class="cp" x="250" y="95" width="180" height="70" rx="14"/><text class="t tb tc" x="340" y="125">☸ Kubernetes</text><text class="t ts" x="340" y="145">kubelet + API</text>
+  <rect class="nd" x="20" y="20" width="200" height="56" rx="10"/><text class="t tb" x="120" y="44">CRI</text><text class="t ts" x="120" y="62">containerd, CRI-O</text>
+  <rect class="nd" x="460" y="20" width="200" height="56" rx="10"/><text class="t tb" x="560" y="44">CNI</text><text class="t ts" x="560" y="62">Calico, Cilium, Flannel</text>
+  <rect class="nd" x="20" y="184" width="200" height="56" rx="10"/><text class="t tb" x="120" y="208">CSI</text><text class="t ts" x="120" y="226">EBS, Ceph, Longhorn</text>
+  <rect class="nd" x="460" y="184" width="200" height="56" rx="10"/><text class="t tb" x="560" y="208">OCI</text><text class="t ts" x="560" y="226">images, runtimes, registres</text>
+  <path class="ln" d="M250,115 L222,60"/><path class="ln" d="M430,115 L458,60"/><path class="ln" d="M250,145 L222,200"/><path class="ln" d="M430,145 L458,200"/>
+</svg>
+<figcaption>Kubernetes définit les prises. L'écosystème fournit ce qu'on y branche.</figcaption>
+</figure>
+
+<h2>Le tableau des standards à connaître</h2>
+<div class="table-wrap"><table>
+<tr><th>Standard</th><th>Domaine</th><th>Ce qu'il permet</th></tr>
+<tr><td><strong>OCI</strong> (Image, Runtime, Distribution)</td><td>Conteneurs</td><td>Une image construite par n'importe quel outil tourne partout et se stocke dans n'importe quel registre.</td></tr>
+<tr><td><strong>CRI</strong></td><td>Runtime</td><td>Le kubelet pilote containerd, CRI-O…</td></tr>
+<tr><td><strong>CNI</strong></td><td>Réseau</td><td>Choisir son plugin réseau.</td></tr>
+<tr><td><strong>CSI</strong></td><td>Stockage</td><td>Brancher n'importe quel système de stockage.</td></tr>
+<tr><td><strong>Gateway API</strong>, <strong>Ingress</strong></td><td>Trafic entrant</td><td>Changer de contrôleur sans réécrire ses routes.</td></tr>
+<tr><td><strong>OpenTelemetry</strong> (OTLP)</td><td>Observabilité</td><td>Instrumenter une fois, envoyer vers n'importe quel outil.</td></tr>
+<tr><td><strong>CloudEvents</strong></td><td>Événements</td><td>Un format commun pour les événements.</td></tr>
+<tr><td><strong>SPIFFE</strong></td><td>Identité</td><td>Une identité standard pour les services (utilisée pour le mTLS).</td></tr>
+<tr><td><strong>OpenFeature</strong></td><td>Feature flags</td><td>Une API commune pour les feature flags.</td></tr>
+</table></div>
+<p>Et la <strong>conformité Kubernetes</strong> (<em>Certified Kubernetes</em>) garantit que toutes les distributions exposent la même API.</p>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+# La même image, construite avec Docker, tourne avec containerd (cluster A) et CRI-O (cluster B)
+$ kubectl --context cloud-a get nodes -o wide | awk '{print $NF}'
+containerd://2.1.4
+$ kubectl --context cloud-b get nodes -o wide | awk '{print $NF}'
+cri-o://1.34.0
+$ kubectl --context cloud-b apply -f deploiements/   # mêmes manifestes, même résultat
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un standard n'est pas un produit</strong> : CNI est une spécification, Calico en est une implémentation.</li>
+<li><strong>Bien associer chaque sigle à son domaine</strong> : CRI = runtime, CNI = réseau, CSI = stockage, OCI = format et exécution des conteneurs.</li>
+<li>Les services propriétaires d'un cloud (une base managée, une file spécifique) restent une source de dépendance, même sur Kubernetes.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Standards ouverts = interopérabilité, portabilité, pas d'enfermement, innovation.</li>
+<li><strong>OCI</strong>, <strong>CRI</strong>, <strong>CNI</strong>, <strong>CSI</strong> : les quatre piliers autour de Kubernetes.</li>
+<li>Aussi : Gateway API, <strong>OpenTelemetry</strong>, <strong>CloudEvents</strong>, SPIFFE, OpenFeature.</li>
+<li>La conformité Kubernetes garantit la même API sur toutes les distributions certifiées.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as rencontré ces standards un par un : OCI et CRI <span class="spiral">🔁 Containerization</span>, CNI <span class="spiral">🔁 Networking</span>, CSI <span class="spiral">🔁 Storage</span>. Ils sont maintenus par des communautés, souvent au sein de la CNCF. Comment s'y retrouver parmi les centaines de projets ? Page suivante : le <strong>CNCF Landscape</strong>.</p></div>
+</main>
+</body>
+</html>

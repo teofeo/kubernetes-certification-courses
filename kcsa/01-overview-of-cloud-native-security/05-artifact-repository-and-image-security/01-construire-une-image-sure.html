@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Construire une image sûre · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/05-artifact-repository-and-image-security/01-construire-une-image-sure"></script>
+</head>
+<body>
+<main class="content">
+<h1>Construire une image sûre</h1>
+<p class="lead">Tout ce qui est dans l'image peut servir à un attaquant : un shell, un compilateur, une bibliothèque vulnérable, un mot de passe oublié. Une image sûre contient <strong>le strict nécessaire</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>L'image de <code>livraison</code> faisait 1,2 Go : base Ubuntu complète, <code>curl</code>, <code>gcc</code>, le code source… et un fichier <code>.env</code> avec la clé de l'API de cartographie. Une fois dans le conteneur, l'attaquant avait tout ce qu'il fallait pour télécharger son mineur.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : réduire la surface d'attaque de l'image</span>
+<ul>
+<li><strong>Base minimale</strong> : <em>distroless</em>, <em>alpine</em>, <em>slim</em>, voire <code>scratch</code> pour un binaire statique. Moins de paquets = moins de CVE et moins d'outils pour l'attaquant.</li>
+<li><strong>Multi-stage build</strong> : on compile dans une première image, on ne copie que le résultat dans l'image finale.</li>
+<li><strong>Utilisateur non root</strong> : instruction <code>USER</code> dans le Dockerfile.</li>
+<li><strong>Aucun secret dans l'image</strong> : les couches sont lisibles par quiconque peut tirer l'image.</li>
+<li><strong>Versions précises</strong> : image de base épinglée, dépendances verrouillées.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Multi-stage build : seule l'application compilée passe dans l'image finale">
+  <rect class="gr" x="10" y="20" width="270" height="170" rx="12"/><text class="t tb" x="145" y="44">étape 1 : build</text>
+  <text class="t ts" x="145" y="72">image golang complète (~800 Mo)</text><text class="t ts" x="145" y="94">compilateur, outils, sources</text><text class="t ts" x="145" y="116">go build → binaire</text>
+  <rect class="pd" x="90" y="134" width="110" height="36" rx="8"/><text class="t ts tb" x="145" y="157">livraison (binaire)</text>
+  <path class="lng" d="M200,152 H396"/><text class="t ts tg" x="300" y="142">COPY --from=build</text>
+  <rect class="nd" x="400" y="20" width="270" height="170" rx="12"/><text class="t tb tg" x="535" y="44">étape 2 : image finale</text>
+  <text class="t ts" x="535" y="72">distroless (~20 Mo)</text><text class="t ts" x="535" y="94">pas de shell, pas de gestionnaire</text><text class="t ts" x="535" y="116">de paquets, USER nonroot</text>
+  <rect class="pd" x="480" y="134" width="110" height="36" rx="8"/><text class="t ts tb" x="535" y="157">livraison (binaire)</text>
+</svg>
+<figcaption>L'image finale ne contient que le binaire : aucun outil à détourner.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : le Dockerfile corrigé</h2>
+<pre><code class="txt">
+# --- étape 1 : compilation ---
+FROM golang:1.22 AS build                  # image complète, utilisée seulement pour compiler
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download                         # dépendances verrouillées par go.sum
+COPY . .
+RUN CGO_ENABLED=0 go build -o /livraison .
+
+# --- étape 2 : image finale ---
+FROM gcr.io/distroless/static:nonroot      # aucune distribution, aucun shell
+COPY --from=build /livraison /livraison     # seul le binaire est copié
+USER nonroot                                # utilisateur non root
+ENTRYPOINT ["/livraison"]
+# les secrets ne sont PAS dans l'image : ils arrivent au runtime (Secret Kubernetes)
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Supprimer un secret dans une couche suivante (<code>RUN rm .env</code>) ne l'efface pas : il reste dans la couche précédente.</li>
+<li>Une image distroless n'a <strong>pas de shell</strong> : pour déboguer, on utilise un conteneur éphémère (<code>kubectl debug</code>).</li>
+<li><code>USER</code> dans le Dockerfile est utile, mais Kubernetes doit aussi l'exiger (<code>runAsNonRoot: true</code>) : sinon un manifeste peut repasser en root avec <code>runAsUser: 0</code>.</li>
+<li>Attention aux fichiers copiés par erreur (<code>.git</code>, <code>.env</code>) : on utilise un fichier <code>.dockerignore</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Base minimale (distroless, scratch, slim) + multi-stage build.</li>
+<li>Non root, aucun secret, aucun outil inutile.</li>
+<li>Versions épinglées pour des builds reproductibles.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Images et couches</span> ont été vues en KCNA. La page suivante vérifie l'image (scan, digest, registre). La signature et le SBOM arrivent en 5.1 et 6.3.</p></div>
+</main>
+</body>
+</html>

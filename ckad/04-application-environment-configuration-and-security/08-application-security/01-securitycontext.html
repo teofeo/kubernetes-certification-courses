@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le securityContext au clavier · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/08-application-security/01-securitycontext"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le securityContext au clavier</h1>
+<p class="lead">Deux niveaux : celui du Pod (pour tous les conteneurs) et celui du conteneur (qui l'emporte). Savoir quel champ va où, c'est la moitié de la tâche.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès donne sa liste : « Utilisateur 10001, groupe 3000, fichiers des volumes au groupe 2000, pas d'escalade de privilèges, système de fichiers en lecture seule. » Nora met tout au niveau du Pod : <code>kubectl apply</code> refuse deux champs. « Certains n'existent qu'au niveau du conteneur. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : qui va où ?</span>
+<ul>
+<li><strong>Pod et conteneur</strong> : <code>runAsUser</code>, <code>runAsGroup</code>, <code>runAsNonRoot</code>, <code>seccompProfile</code>, <code>seLinuxOptions</code>. Valeur du conteneur prioritaire.</li>
+<li><strong>Pod seulement</strong> : <code>fsGroup</code> (groupe propriétaire des volumes), <code>supplementalGroups</code>, <code>sysctls</code>.</li>
+<li><strong>Conteneur seulement</strong> : <code>allowPrivilegeEscalation</code>, <code>readOnlyRootFilesystem</code>, <code>capabilities</code>, <code>privileged</code>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Champs du securityContext">
+  <rect class="cp" x="10" y="20" width="200" height="130" rx="8"/><text class="t tb" x="110" y="42">Pod seulement</text><text class="t ts tm" x="110" y="66">fsGroup</text><text class="t ts tm" x="110" y="86">supplementalGroups</text><text class="t ts tm" x="110" y="106">sysctls</text>
+  <rect class="nd" x="240" y="20" width="200" height="130" rx="8"/><text class="t tb" x="340" y="42">les deux</text><text class="t ts tm" x="340" y="66">runAsUser / runAsGroup</text><text class="t ts tm" x="340" y="86">runAsNonRoot</text><text class="t ts tm" x="340" y="106">seccompProfile</text><text class="t ts" x="340" y="134">conteneur prioritaire</text>
+  <rect class="pd" x="470" y="20" width="200" height="130" rx="8"/><text class="t tb" x="570" y="42">conteneur seulement</text><text class="t ts tm" x="570" y="66">allowPrivilegeEscalation</text><text class="t ts tm" x="570" y="86">readOnlyRootFilesystem</text><text class="t ts tm" x="570" y="106">capabilities</text><text class="t ts tm" x="570" y="126">privileged</text>
+</svg>
+<figcaption>Un champ au mauvais niveau : « unknown field ».</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+spec:
+  securityContext:                   # niveau Pod
+    runAsUser: 10001
+    runAsGroup: 3000
+    fsGroup: 2000
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+  - name: fidelite
+    image: registry.cloudpizza.fr/fidelite:1.1
+    securityContext:                 # niveau conteneur
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+  - name: envoi-logs
+    image: busybox:1.36
+    securityContext:
+      runAsUser: 10002               # remplace 10001 pour ce conteneur seulement
+</code></pre>
+<pre><code class="sh">
+$ k exec pod/fidelite-7d… -c fidelite -n fidelite -- id
+uid=10001 gid=3000 groups=2000,3000
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k explain pod.spec.securityContext             # champs du niveau Pod
+$ k explain pod.spec.containers.securityContext  # champs du niveau conteneur
+$ k exec mon-pod -- id                           # vérifier l'utilisateur effectif
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée le Pod <code>securise</code> (image <code>busybox:1.36</code>, <code>sleep 3600</code>) : tous ses conteneurs tournent avec l'UID 1000 et le GID 3000, les volumes appartiennent au groupe 2000, et le conteneur ne peut pas obtenir plus de privilèges que son processus parent.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: securise
+  namespace: fidelite
+spec:
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 3000
+    fsGroup: 2000
+  containers:
+  - name: securise
+    image: busybox:1.36
+    command: ["sleep", "3600"]
+    securityContext:
+      allowPrivilegeEscalation: false
+</code></pre>
+<pre><code class="sh">
+$ k exec securise -n fidelite -- id      # uid=1000 gid=3000 groups=2000,3000
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>readOnlyRootFilesystem</code> ou <code>capabilities</code> au niveau du Pod : refusés.</li>
+<li><code>fsGroup</code> au niveau du conteneur : refusé.</li>
+<li><code>runAsNonRoot: true</code> avec une image root et sans <code>runAsUser</code> : <code>CreateContainerConfigError</code>.</li>
+<li><code>readOnlyRootFilesystem: true</code> sans emptyDir pour <code>/tmp</code> : l'application plante en écrivant.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Pod : fsGroup, supplementalGroups, sysctls (+ les champs communs).</li>
+<li>Conteneur : allowPrivilegeEscalation, readOnlyRootFilesystem, capabilities, privileged.</li>
+<li>Conteneur prioritaire sur le Pod ; vérifier avec <code>id</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le pourquoi de chaque champ est dans la <span class="spiral">🔁 KCSA (securityContext)</span>. Page suivante : les capabilities, et ce qu'exige le profil Pod Security <code>restricted</code>.</p></div>
+</main>
+</body>
+</html>

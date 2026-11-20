@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panorama des référentiels · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/03-controls-and-frameworks/02-panorama-des-referentiels"></script>
+</head>
+<body>
+<main class="content">
+<h1>Panorama des référentiels</h1>
+<p class="lead">Personne n'invente sa sécurité seul. Des organismes publient des <strong>référentiels</strong> (frameworks) : des listes de contrôles, de bonnes pratiques et de méthodes. Cette page en donne la carte ; le domaine 6 les approfondit.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un gros client, une chaîne d'hôtels, veut commander via l'API de CloudPizza. Son service achats envoie un questionnaire : « Êtes-vous conformes au <strong>CIS Benchmark</strong> ? Suivez-vous le <strong>NIST SP 800-190</strong> ? Avez-vous fait un <strong>threat model</strong> ? » Bruno ne connaît aucun de ces sigles.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois familles</span>
+<ul>
+<li><strong>Guides de durcissement</strong> : « comment configurer correctement ». Ex. : CIS Benchmarks, guide NSA/CISA.</li>
+<li><strong>Méthodes de modélisation des menaces</strong> : « comment réfléchir aux attaques ». Ex. : STRIDE, MITRE ATT&amp;CK.</li>
+<li><strong>Cadres de conformité et de gestion</strong> : « quelles exigences respecter et prouver ». Ex. : NIST, ISO 27001, SOC 2, PCI DSS.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Trois familles de référentiels">
+  <rect class="nd" x="10" y="20" width="210" height="170" rx="12"/><text class="t tb tg" x="115" y="46">🔧 Durcissement</text>
+  <text class="t ts" x="115" y="76">CIS Kubernetes Benchmark</text><text class="t ts" x="115" y="98">NSA/CISA Hardening Guide</text><text class="t ts" x="115" y="120">Pod Security Standards</text><text class="t ts" x="115" y="152">outil : kube-bench</text>
+  <rect class="rd" x="235" y="20" width="210" height="170" rx="12"/><text class="t tb tr" x="340" y="46">🎯 Menaces</text>
+  <text class="t ts" x="340" y="76">STRIDE</text><text class="t ts" x="340" y="98">MITRE ATT&amp;CK (Containers)</text><text class="t ts" x="340" y="120">Microsoft Threat Matrix</text><text class="t ts" x="340" y="142">OWASP Kubernetes Top 10</text>
+  <rect class="cp" x="460" y="20" width="210" height="170" rx="12"/><text class="t tb tc" x="565" y="46">📋 Conformité</text>
+  <text class="t ts" x="565" y="76">NIST SP 800-190, 800-53</text><text class="t ts" x="565" y="98">ISO/IEC 27001, SOC 2</text><text class="t ts" x="565" y="120">PCI DSS, HIPAA, RGPD</text><text class="t ts" x="565" y="142">SLSA (supply chain)</text>
+</svg>
+<figcaption>Configurer, anticiper, prouver.</figcaption>
+</figure>
+
+<h2>Les plus cités à l'examen</h2>
+<div class="table-wrap"><table>
+<tr><th>Référentiel</th><th>Qui</th><th>À quoi il sert</th></tr>
+<tr><td><strong>CIS Kubernetes Benchmark</strong></td><td>Center for Internet Security</td><td>Liste de réglages recommandés pour chaque composant (API server, etcd, kubelet…). Vérifiable automatiquement avec <strong>kube-bench</strong>.</td></tr>
+<tr><td><strong>NSA/CISA Kubernetes Hardening Guide</strong></td><td>Agences américaines</td><td>Guide de durcissement : scan, moindre privilège, isolation réseau, audit, mises à jour.</td></tr>
+<tr><td><strong>NIST SP 800-190</strong></td><td>NIST (États-Unis)</td><td>Guide de sécurité des conteneurs : risques des images, registres, orchestrateurs, conteneurs, hôtes.</td></tr>
+<tr><td><strong>STRIDE</strong></td><td>Microsoft</td><td>Méthode de threat modeling en 6 catégories de menaces.</td></tr>
+<tr><td><strong>MITRE ATT&amp;CK</strong></td><td>MITRE</td><td>Base de tactiques et techniques d'attaque réellement observées (matrice Containers).</td></tr>
+<tr><td><strong>OWASP Kubernetes Top 10</strong></td><td>OWASP</td><td>Les 10 risques les plus courants des environnements Kubernetes.</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>CIS Benchmark ≠ conformité réglementaire</strong> : c'est un guide technique de configuration, pas une loi ni une certification d'entreprise.</li>
+<li><strong>kube-bench</strong> vérifie le CIS Benchmark ; ce n'est pas un scanner d'images.</li>
+<li><strong>MITRE ATT&amp;CK</strong> décrit des comportements d'attaquants, ce n'est pas une liste de réglages.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Durcissement : <strong>CIS Benchmark</strong> (+ kube-bench), guide <strong>NSA/CISA</strong>.</li>
+<li>Menaces : <strong>STRIDE</strong>, <strong>MITRE ATT&amp;CK</strong>.</li>
+<li>Conformité : <strong>NIST</strong>, ISO 27001, SOC 2, PCI DSS…</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le domaine 6 revient en détail sur chaque famille : <span class="spiral">🔁 Compliance Frameworks</span> (6.1), <span class="spiral">🔁 Threat Modelling</span> (6.2), supply chain (6.3) et outils (6.4).</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runtimes, OCI et CRI · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/01-containerization/05-runtimes-oci-cri"></script>
+</head>
+<body>
+<main class="content">
+<h1>Runtimes, OCI et CRI</h1>
+<p class="lead">Docker, containerd, runc, CRI-O… Qui fait quoi ? Et pourquoi Kubernetes peut-il changer de moteur sans que personne ne le remarque ?</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade lit un article : « Kubernetes abandonne Docker ! » Panique. « On vient de tout mettre dans des images Docker. Il faut tout refaire ? » Sofia sourit : « Non. Tu vas comprendre pourquoi. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : des étages et des contrats</span>
+<p>Lancer un conteneur se fait en plusieurs étages, et chaque étage respecte un <strong>standard</strong> :</p>
+<ul>
+<li>Le <strong>runtime bas niveau</strong> (<em>low-level runtime</em>), par exemple <strong>runc</strong>, parle directement au noyau. Il crée les namespaces et les cgroups, puis démarre le processus.</li>
+<li>Le <strong>runtime haut niveau</strong> (<em>high-level runtime</em>), par exemple <strong>containerd</strong> ou <strong>CRI-O</strong>, gère tout le reste : tirer les images, les stocker, gérer le cycle de vie des conteneurs. Il délègue le démarrage à runc.</li>
+<li><strong>Docker</strong> est une boîte à outils pour les humains : une ligne de commande, la construction d'images… En interne, il utilise <strong>containerd</strong>.</li>
+</ul>
+</div>
+
+<h2>Les standards qui permettent tout ça</h2>
+<div class="table-wrap"><table>
+<tr><th>Standard</th><th>Ce qu'il définit</th><th>Pourquoi c'est utile</th></tr>
+<tr><td><strong>OCI Image Spec</strong></td><td>Le format d'une image</td><td>Une image construite par Docker fonctionne avec containerd, CRI-O, Podman…</td></tr>
+<tr><td><strong>OCI Runtime Spec</strong></td><td>Comment lancer un conteneur à partir d'une image décompressée</td><td>runc, crun, gVisor ou Kata sont interchangeables.</td></tr>
+<tr><td><strong>OCI Distribution Spec</strong></td><td>Comment parler à un registre (push / pull)</td><td>Tous les registres fonctionnent avec tous les outils.</td></tr>
+<tr><td><strong>CRI</strong> (Container Runtime Interface)</td><td>Comment le <strong>kubelet</strong> de Kubernetes parle au runtime</td><td>Kubernetes peut utiliser n'importe quel runtime compatible CRI.</td></tr>
+</table></div>
+<p><strong>OCI</strong> signifie <em>Open Container Initiative</em>, un projet de la Linux Foundation créé en 2015 pour que les conteneurs ne dépendent d'aucun vendeur.</p>
+
+<h2>🗺️ Le schéma : la chaîne complète dans Kubernetes</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="kubelet, CRI, containerd, runc, conteneur">
+  <rect class="cp" x="10" y="70" width="120" height="60" rx="10"/><text class="t tb" x="70" y="97">kubelet</text><text class="t ts" x="70" y="115">agent Kubernetes</text>
+  <rect class="nd" x="190" y="70" width="140" height="60" rx="10"/><text class="t tb" x="260" y="97">containerd</text><text class="t ts" x="260" y="115">ou CRI-O</text>
+  <rect class="pu" x="390" y="70" width="110" height="60" rx="10"/><text class="t tb" x="445" y="97">runc</text><text class="t ts" x="445" y="115">bas niveau</text>
+  <rect class="pd" x="560" y="70" width="110" height="60" rx="10"/><text class="t tb" x="615" y="97">conteneur</text><text class="t ts" x="615" y="115">le processus</text>
+  <path class="ln" d="M130,100 H186"/><text class="t ts tc" x="158" y="60">CRI</text>
+  <path class="ln" d="M330,100 H386"/><text class="t ts" x="358" y="60">OCI runtime</text>
+  <path class="ln" d="M500,100 H556"/><text class="t ts" x="528" y="60">namespaces</text><text class="t ts" x="528" y="160">+ cgroups</text>
+  <text class="t ts" x="260" y="160">tire l'image, gère le cycle de vie</text>
+</svg>
+<figcaption>Le kubelet ne sait pas lancer un conteneur lui-même : il le demande, via CRI, à un runtime.</figcaption>
+</figure>
+
+<h2>« Kubernetes abandonne Docker » : la vraie histoire</h2>
+<p>Au début, Kubernetes parlait à Docker via un adaptateur maison, le <strong>dockershim</strong>, car Docker ne parlait pas CRI. Maintenir cet adaptateur était coûteux. Il a été <strong>retiré dans Kubernetes 1.24</strong> (2022). Depuis, les nodes utilisent directement <strong>containerd</strong> ou <strong>CRI-O</strong>.</p>
+<p>Et les images ? Elles respectent le standard <strong>OCI</strong> : elles fonctionnent toujours. Malik peut continuer à utiliser Docker sur son portable pour les construire.</p>
+
+<h2>Les runtimes « sandboxés »</h2>
+<p>Pour isoler plus fortement certaines charges (le service <code>paiement</code>, par exemple), on peut remplacer runc par :</p>
+<ul>
+<li><strong>gVisor</strong> (<code>runsc</code>) : un « noyau » intermédiaire écrit en espace utilisateur, qui intercepte les appels système.</li>
+<li><strong>Kata Containers</strong> : chaque conteneur tourne dans une micro-VM légère, avec son propre noyau.</li>
+</ul>
+<p>Dans Kubernetes, on choisit le runtime d'un Pod avec une <strong>RuntimeClass</strong>.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Docker n'est pas un runtime CRI.</strong> containerd et CRI-O le sont.</li>
+<li><strong>Le retrait du dockershim n'a pas cassé les images Docker</strong> : ce sont des images OCI.</li>
+<li><strong>CRI ≠ OCI.</strong> CRI est l'interface entre le <em>kubelet</em> et le runtime. OCI, ce sont les formats d'image, de runtime et de distribution.</li>
+<li>Kubernetes <strong>ne lance pas</strong> les conteneurs lui-même : il délègue toujours à un runtime.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Bas niveau : <strong>runc</strong> (référence OCI), crun, gVisor, Kata. Haut niveau : <strong>containerd</strong>, <strong>CRI-O</strong>.</li>
+<li><strong>OCI</strong> standardise l'image, le runtime et la distribution.</li>
+<li><strong>CRI</strong> standardise le dialogue entre le kubelet et le runtime.</li>
+<li>dockershim a été retiré en <strong>1.24</strong>. Les images Docker restent compatibles.</li>
+<li>containerd et CRI-O sont des projets <strong>gradués de la CNCF</strong>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu sais maintenant ce qu'est un conteneur, de l'image jusqu'au processus. Mais CloudPizza a 7 services, bientôt des dizaines de conteneurs sur plusieurs serveurs. Qui décide où ils tournent ? Qui les relance s'ils plantent ? C'est le rôle d'un <strong>orchestrateur</strong>, et c'est le sujet du sous-domaine <strong>Core Concepts</strong>. On y retrouvera le <strong>kubelet</strong> et le <strong>CRI</strong> <span class="spiral">🔁 Worker nodes</span>. D'abord, un quiz pour vérifier les bases !</p></div>
+</main>
+</body>
+</html>

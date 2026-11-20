@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La nuit où CloudPizza a été piratée · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcsa/00-prologue/02-la-nuit-ou-cloudpizza-a-ete-piratee"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCSA · Prologue</span></div>
+<h1>La nuit où CloudPizza a été piratée</h1>
+<p class="lead">Un vendredi soir, le site de commande devient très lent. Ce n'est pas une panne : c'est une attaque. Cette histoire sert de fil rouge à toute la KCSA.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Vendredi, 21 h 40</span>
+<p>Les commandes rament. Jade lance <code>kubectl top pods -A</code> : un Pod inconnu, <code>kube-metrics-agent</code>, consomme <strong>16 cœurs</strong> dans le namespace <code>cloudpizza</code>. Son image ne vient pas du registre de l'entreprise. Malik l'examine : c'est un <strong>mineur de cryptomonnaie</strong>. Sofia déclenche la procédure d'incident. Le lundi, Inès, la nouvelle ingénieure sécurité, reconstitue l'attaque.</p>
+</div>
+
+<h2>🗺️ La chaîne d'attaque reconstituée</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 330" role="img" aria-label="Chaîne d'attaque contre CloudPizza en sept étapes">
+  <rect class="gr" x="10" y="20" width="110" height="56" rx="10"/><text class="t tb" x="65" y="44">👤 attaquant</text><text class="t ts" x="65" y="62">Internet</text>
+  <rect class="rd" x="150" y="20" width="150" height="56" rx="10"/><text class="t tb" x="225" y="42">① RCE</text><text class="t ts" x="225" y="60">faille dans « livraison »</text>
+  <rect class="rd" x="330" y="20" width="160" height="56" rx="10"/><text class="t tb" x="410" y="42">② jeton volé</text><text class="t ts" x="410" y="60">ServiceAccount monté</text>
+  <rect class="rd" x="520" y="20" width="150" height="56" rx="10"/><text class="t tb" x="595" y="42">③ Secrets lus</text><text class="t ts" x="595" y="60">RBAC trop large</text>
+  <path class="lnr" d="M120,48 H146"/><path class="lnr" d="M300,48 H326"/><path class="lnr" d="M490,48 H516"/>
+  <rect class="rd" x="520" y="120" width="150" height="56" rx="10"/><text class="t tb" x="595" y="142">④ Pod privilégié</text><text class="t ts" x="595" y="160">hostPath: / → node root</text>
+  <rect class="rd" x="330" y="120" width="160" height="56" rx="10"/><text class="t tb" x="410" y="142">⑤ persistance</text><text class="t ts" x="410" y="160">static Pod + CronJob</text>
+  <rect class="rd" x="150" y="120" width="150" height="56" rx="10"/><text class="t tb" x="225" y="142">⑥ réseau plat</text><text class="t ts" x="225" y="160">postgres, metadata cloud</text>
+  <rect class="rd" x="10" y="120" width="110" height="56" rx="10"/><text class="t tb" x="65" y="142">⑦ DoS</text><text class="t ts" x="65" y="160">mineur sans limits</text>
+  <path class="lnr" d="M595,76 V116"/><path class="lnr" d="M520,148 H494"/><path class="lnr" d="M330,148 H304"/><path class="lnr" d="M150,148 H124"/>
+  <rect class="zone" x="10" y="210" width="660" height="105" rx="10"/>
+  <text class="t tb" x="340" y="235">Ce qui aurait arrêté l'attaque (et que la KCSA t'apprend)</text>
+  <text class="t ts" x="340" y="258">① image et dépendances scannées · ② automountServiceAccountToken: false · ③ RBAC au moindre privilège</text>
+  <text class="t ts" x="340" y="278">④ Pod Security « restricted » · ⑤ détection à l'exécution (Falco) + audit · ⑥ NetworkPolicy default deny</text>
+  <text class="t ts" x="340" y="298">⑦ requests/limits + ResourceQuota · et partout : admission des seules images signées</text>
+</svg>
+<figcaption>Sept étapes, sept occasions manquées de bloquer l'attaquant.</figcaption>
+</figure>
+
+<h2>Le récit d'Inès, étape par étape</h2>
+<ol>
+<li><strong>Exécution de code</strong> : le service <code>livraison</code> utilisait une bibliothèque vulnérable. Une requête piégée a permis d'exécuter des commandes dans son conteneur.</li>
+<li><strong>Vol d'identité</strong> : le conteneur tournait en root, avec le jeton de son ServiceAccount monté dans <code>/var/run/secrets/kubernetes.io/serviceaccount/token</code>.</li>
+<li><strong>Données sensibles</strong> : « pour aller vite », ce ServiceAccount avait le droit de lister les Secrets du namespace. Le mot de passe PostgreSQL est parti.</li>
+<li><strong>Escalade de privilèges</strong> : il avait aussi le droit de créer des Pods. L'attaquant a créé un Pod <code>privileged</code> montant <code>/</code> du node : il était root sur la machine.</li>
+<li><strong>Persistance</strong> : il a déposé un manifeste dans <code>/etc/kubernetes/manifests</code> (static Pod) et un CronJob qui relance le mineur.</li>
+<li><strong>Réseau</strong> : aucune NetworkPolicy. Depuis le Pod, il a joint la base directement et l'endpoint de métadonnées du cloud.</li>
+<li><strong>Déni de service</strong> : le mineur n'avait aucune limite de CPU. Les autres services ont été affamés : c'est ce qui a donné l'alerte.</li>
+</ol>
+
+<div class="box idea"><span class="box-title">💡 La leçon</span>
+<p>Aucune de ces failles n'était exotique. Chacune vient d'un <strong>réglage par défaut</strong> ou d'un <strong>raccourci</strong> pris « pour aller vite ». Et l'attaque n'a réussi que parce qu'<strong>aucune couche</strong> n'a pris le relais : c'est l'absence de <strong>défense en profondeur</strong>.</p></div>
+
+<h2>Le plan de la KCSA, vu depuis l'incident</h2>
+<div class="table-wrap"><table>
+<tr><th>Étape de l'attaque</th><th>Où on apprend à la bloquer</th></tr>
+<tr><td>① Code vulnérable</td><td>D1 · Image Security, Workload and Code Security · D5 · Supply Chain</td></tr>
+<tr><td>② Jeton volé</td><td>D3 · Authentication (ServiceAccounts et tokens)</td></tr>
+<tr><td>③ Secrets lus</td><td>D3 · Authorization (RBAC), Secrets</td></tr>
+<tr><td>④ Pod privilégié</td><td>D3 · Pod Security Standards et Admissions · D2 · Pod, Kubelet</td></tr>
+<tr><td>⑤ Persistance</td><td>D5 · Observability (détection) · D3 · Audit Logging</td></tr>
+<tr><td>⑥ Réseau plat</td><td>D3 · Network Policy · D2 · Container Networking</td></tr>
+<tr><td>⑦ Déni de service</td><td>D3 · Isolation and Segmentation (quotas)</td></tr>
+</table></div>
+<p>Dans le domaine 4 (<em>Threat Model</em>), on rejouera l'attaque en entier, avec les yeux d'un défenseur qui connaît désormais toutes les protections.</p>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>En KCNA, CloudPizza a appris à <strong>faire tourner</strong> son application. En KCSA, elle apprend à la <strong>protéger</strong>. Plus tard, en CKS (après la CKA), on mettra ces protections en œuvre au clavier.</p></div>
+</main>
+</body>
+</html>

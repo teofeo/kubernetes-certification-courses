@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Comment lire la KCSA · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcsa/00-prologue/01-comment-lire-la-kcsa"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCSA · Prologue</span></div>
+<h1>Comment lire la KCSA</h1>
+<p class="lead">Même construction que la KCNA, avec une différence de regard : chaque page se demande <strong>« comment un attaquant s'en servirait ? »</strong> puis <strong>« qu'est-ce qui l'en empêche ? »</strong>.</p>
+
+<h2>Les mêmes encadrés</h2>
+<p>Chaque page garde le plan que tu connais : 🍕 <strong>scénario</strong>, 💡 <strong>idée</strong>, 🗺️ <strong>schéma</strong>, 🔍 <strong>exemple concret</strong>, ⚠️ <strong>pièges</strong>, 📌 <strong>à retenir</strong>, 🔗 <strong>ça s'emboîte</strong>. Les exemples YAML sont commentés ligne par ligne : les commentaires sont l'explication.</p>
+
+<h2>Un nouveau personnage</h2>
+<p>Après l'incident du prologue, CloudPizza recrute <strong>Inès</strong>, ingénieure sécurité. C'est elle qui pose les questions qui fâchent : « Qui peut lire ce Secret ? », « Que se passe-t-il si ce conteneur est compromis ? ». Tu retrouves aussi Bruno (fondateur), Sofia (CTO), Malik (développeur) et Jade (sysadmin).</p>
+
+<h2>Trois réflexes à acquérir</h2>
+<div class="table-wrap"><table>
+<tr><th>Réflexe</th><th>La question à se poser</th><th>Exemple</th></tr>
+<tr><td><strong>Moindre privilège</strong></td><td>Ce composant a-t-il plus de droits que nécessaire ?</td><td>Un Pod qui n'appelle jamais l'API n'a pas besoin de jeton.</td></tr>
+<tr><td><strong>Défense en profondeur</strong></td><td>Si cette protection tombe, laquelle prend le relais ?</td><td>Image scannée <em>et</em> Pod non root <em>et</em> NetworkPolicy.</td></tr>
+<tr><td><strong>Rayon d'explosion</strong></td><td>Si c'est compromis, jusqu'où l'attaquant peut-il aller ?</td><td>Un Pod privilégié compromis = le node entier.</td></tr>
+</table></div>
+
+<h2>S'entraîner</h2>
+<ul>
+<li><strong>Un quiz par sous-domaine</strong> (il y en a 43 : la KCSA découpe finement). Questions et réponses mélangées à chaque tirage.</li>
+<li><strong>Chaque choix est expliqué</strong>, bonne ou mauvaise réponse, que tu aies juste ou non : c'est souvent dans l'explication d'une mauvaise réponse qu'on apprend le plus.</li>
+<li><strong>L'examen blanc</strong> : 60 questions en 90 minutes, réparties selon les poids officiels (8 / 13 / 13 / 10 / 10 / 6).</li>
+<li><strong>Mes erreurs</strong> : tes questions ratées reviennent jusqu'à ce que tu y répondes juste 3 fois de suite.</li>
+</ul>
+
+<div class="box exam"><span class="box-title">🎓 Conseil de méthode</span>
+<p>La KCSA est une certification de <strong>reconnaissance</strong> : « laquelle de ces configurations est dangereuse ? », « quel contrôle répond à ce risque ? ». Pour chaque réglage rencontré, apprends <strong>le risque qu'il crée</strong> et <strong>la protection qui le corrige</strong>. Les tableaux « risque → protection » des pages sont faits pour ça.</p></div>
+</main>
+</body>
+</html>

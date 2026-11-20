@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Détecter à l'exécution · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/07-observability/01-detecter-a-l-execution"></script>
+</head>
+<body>
+<main class="content">
+<h1>Détecter à l'exécution</h1>
+<p class="lead">La prévention échoue un jour. La question devient alors : <strong>combien de temps</strong> l'attaquant reste-t-il avant qu'on le voie ? La détection à l'exécution observe ce que font réellement les conteneurs.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pendant l'incident, l'attaquant est resté plusieurs heures avant qu'un ralentissement ne trahisse le mineur. Inès installe <strong>Falco</strong> et rejoue l'attaque en test : l'alerte « shell lancé dans un conteneur » arrive en moins d'une seconde.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : observer les appels système, comparer à des règles</span>
+<ul>
+<li><strong>Falco</strong> (gradué CNCF) observe les <strong>appels système</strong> du noyau (via eBPF ou un module) et les événements d'<strong>audit</strong> Kubernetes, et les compare à des <strong>règles</strong> : shell dans un conteneur, écriture dans <code>/etc</code>, lecture de <code>/etc/shadow</code>, connexion vers un pool de minage…</li>
+<li><strong>Tetragon</strong> (projet Cilium) et <strong>Tracee</strong> (Aqua) font de même avec eBPF, et Tetragon peut aussi <strong>bloquer</strong> (tuer le processus).</li>
+<li>Les <strong>sources</strong> à combiner : journaux d'audit (actions sur l'API), syscalls (actions dans les conteneurs), flux réseau (Hubble…), logs applicatifs, métriques (pic de CPU anormal).</li>
+<li>Les alertes partent vers un <strong>SIEM</strong> ou l'outil d'astreinte, avec une procédure de réponse.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Sources de détection convergeant vers les alertes">
+  <rect class="pd" x="10" y="20" width="160" height="44" rx="8"/><text class="t ts" x="90" y="46">syscalls (eBPF)</text>
+  <rect class="cp" x="10" y="74" width="160" height="44" rx="8"/><text class="t ts" x="90" y="100">audit de l'API server</text>
+  <rect class="nd" x="10" y="128" width="160" height="44" rx="8"/><text class="t ts" x="90" y="154">flux réseau</text>
+  <rect class="b" x="10" y="182" width="160" height="40" rx="8"/><text class="t ts" x="90" y="206">métriques, logs</text>
+  <rect class="pu" x="240" y="70" width="180" height="90" rx="12"/><text class="t tb" x="330" y="96">Falco / Tetragon</text><text class="t ts" x="330" y="118">règles de détection</text><text class="t ts" x="330" y="136">(+ blocage pour Tetragon)</text>
+  <rect class="rd" x="490" y="70" width="180" height="90" rx="12"/><text class="t tb" x="580" y="96">alerte</text><text class="t ts" x="580" y="118">SIEM, astreinte</text><text class="t ts" x="580" y="136">→ réponse à incident</text>
+  <path class="ln" d="M170,42 C210,42 210,95 236,100"/><path class="ln" d="M170,96 H236"/><path class="ln" d="M170,150 C210,150 210,125 236,122"/><path class="lnd" d="M170,202 C350,215 560,200 580,164"/>
+  <path class="ln" d="M420,115 H486"/>
+</svg>
+<figcaption>Plusieurs signaux, une corrélation, une alerte actionnable.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : une règle Falco</h2>
+<pre><code class="yaml">
+- rule: Shell dans un conteneur
+  desc: Un shell interactif est lancé dans un conteneur
+  condition: >
+    spawned_process and container
+    and proc.name in (bash, sh, zsh, ash)
+    and proc.tty != 0
+  output: >
+    Shell lancé (user=%user.name conteneur=%container.name
+    pod=%k8s.pod.name ns=%k8s.ns.name cmd=%proc.cmdline)
+  priority: WARNING
+  tags: [container, mitre_execution]
+</code></pre>
+<pre><code class="txt">
+14:21:07.512 Warning Shell lancé (user=root conteneur=app pod=livraison-6c9 ns=cloudpizza cmd=sh -i)
+</code></pre>
+
+<h2>Ce qu'on surveille en priorité</h2>
+<ul>
+<li>Shell ou outils réseau (<code>curl</code>, <code>nc</code>) lancés dans des conteneurs de production.</li>
+<li>Écritures dans des dossiers système, nouveaux binaires exécutés (dérive par rapport à l'image).</li>
+<li>Accès aux jetons de ServiceAccount, à <code>/etc/shadow</code>, au socket du runtime.</li>
+<li>Création de Pods privilégiés, de ClusterRoleBindings, de webhooks (audit).</li>
+<li>Connexions sortantes inhabituelles (pools de minage, IP inconnues).</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Falco est <strong>détectif</strong> : il alerte, il ne bloque pas (Tetragon peut bloquer).</li>
+<li>L'audit de l'API server ne voit <strong>pas</strong> ce qui se passe dans un conteneur ; Falco ne voit pas les requêtes RBAC refusées. Les deux se complètent.</li>
+<li>Trop d'alertes = alertes ignorées : il faut ajuster les règles à son environnement.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Détection à l'exécution par syscalls (eBPF) : Falco (gradué CNCF), Tetragon, Tracee.</li>
+<li>Combiner audit API, syscalls, réseau, métriques et logs ; envoyer vers un SIEM.</li>
+<li>Réduire le temps de détection, puis répondre (isoler, enquêter, corriger).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Observabilité</span> (KCNA : métriques, logs, traces) et <span class="spiral">🔁 audit</span> (3.7). Le domaine 4 montre ce qu'il faut détecter à chaque étape d'une attaque.</p></div>
+</main>
+</body>
+</html>

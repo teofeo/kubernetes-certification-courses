@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ValidatingAdmissionPolicy et vérification d'images · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/03-admission-control/02-validatingadmissionpolicy-et-images"></script>
+</head>
+<body>
+<main class="content">
+<h1>ValidatingAdmissionPolicy et vérification d'images</h1>
+<p class="lead">Deux usages avancés de l'admission : écrire des règles <strong>natives</strong> sans webhook grâce à CEL, et refuser toute image qui n'est pas <strong>signée</strong> par la bonne identité.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade s'inquiète : « Si le webhook Kyverno tombe, soit on bloque tout, soit on laisse tout passer. » Inès : « Pour les règles simples, il existe une version intégrée à l'API server, sans webhook. Et pour les signatures, on garde un moteur dédié. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li><strong>ValidatingAdmissionPolicy</strong> (VAP, stable depuis 1.30) : la règle est écrite en <strong>CEL</strong> (Common Expression Language) et évaluée <strong>dans l'API server</strong>. Pas de service externe, pas de latence réseau, pas de panne de webhook. Une <strong>ValidatingAdmissionPolicyBinding</strong> choisit où elle s'applique et quelle action prendre (Deny, Warn, Audit).</li>
+<li><strong>Vérification des signatures</strong> : Kyverno (<code>verifyImages</code>), le policy-controller de Sigstore ou Connaisseur vérifient, à l'admission, que l'image est signée par l'identité attendue. Ils peuvent aussi <strong>remplacer le tag par le digest</strong> vérifié.</li>
+<li>Le contrôleur intégré <strong>ImagePolicyWebhook</strong> peut aussi déléguer la décision sur les images à un service externe.</li>
+</ul>
+</div>
+
+<h2>🔍 L'exemple concret : une règle en CEL</h2>
+<pre><code class="yaml">
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: registre-cloudpizza
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["v1"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["pods"]
+  validations:
+  - expression: "object.spec.containers.all(c, c.image.startsWith('registry.cloudpizza.fr/'))"
+    message: "Images autorisées : registry.cloudpizza.fr uniquement."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: registre-cloudpizza-prod
+spec:
+  policyName: registre-cloudpizza
+  validationActions: ["Deny"]           # aussi : Warn, Audit
+  matchResources:
+    namespaceSelector:
+      matchLabels: { env: prod }
+</code></pre>
+
+<h2>🔍 L'exemple concret : n'admettre que les images signées par la CI</h2>
+<pre><code class="yaml">
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: images-signees
+spec:
+  validationFailureAction: Enforce
+  webhookTimeoutSeconds: 15
+  rules:
+  - name: signature-ci
+    match:
+      any:
+      - resources: { kinds: ["Pod"] }
+    verifyImages:
+    - imageReferences: ["registry.cloudpizza.fr/*"]
+      mutateDigest: true                  # remplace le tag par le digest vérifié
+      attestors:
+      - entries:
+        - keyless:
+            subject: "https://ci.cloudpizza.fr/*"     # identité du pipeline (Fulcio)
+            issuer: "https://ci.cloudpizza.fr"
+            rekor: { url: https://rekor.sigstore.dev }
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Comparaison webhook externe et politique native CEL">
+  <rect class="cp" x="10" y="20" width="200" height="130" rx="12"/><text class="t tb" x="110" y="44">API server</text>
+  <rect class="nd" x="30" y="60" width="160" height="40" rx="8"/><text class="t ts" x="110" y="84">VAP : CEL évalué ici</text>
+  <text class="t ts" x="110" y="124">pas de réseau, pas de panne</text>
+  <rect class="pu" x="320" y="40" width="200" height="56" rx="10"/><text class="t tb" x="420" y="64">webhook (Kyverno)</text><text class="t ts" x="420" y="82">signatures, mutations</text>
+  <rect class="b" x="560" y="40" width="110" height="56" rx="10"/><text class="t ts tb" x="615" y="64">Rekor /</text><text class="t ts" x="615" y="82">registre</text>
+  <path class="ln" d="M210,68 H316"/><path class="ln" d="M520,68 H556"/><text class="t ts" x="262" y="60">HTTPS</text>
+</svg>
+<figcaption>Règles simples en natif ; vérifications complexes (signatures) via un moteur dédié.</figcaption>
+</figure>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>VAP utilise <strong>CEL</strong>, pas Rego ; elle ne fait que <strong>valider</strong> (la mutation native, MutatingAdmissionPolicy, est plus récente).</li>
+<li>VAP = la politique ; <strong>VAP Binding</strong> = où et comment elle s'applique. Sans binding, rien ne se passe.</li>
+<li>Vérifier une signature sur un <strong>tag</strong> laisse une fenêtre de substitution : on épingle le <strong>digest</strong> vérifié.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>ValidatingAdmissionPolicy : règles CEL natives, sans webhook ; actions Deny, Warn, Audit.</li>
+<li>Vérification des signatures à l'admission : Kyverno verifyImages, Sigstore policy-controller.</li>
+<li>ImagePolicyWebhook : contrôleur intégré qui délègue la décision sur les images.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est l'aboutissement de <span class="spiral">🔁 signer et attester</span> (5.1) et du <span class="spiral">🔁 registre de confiance</span> (5.2) : signer ne sert que si l'on vérifie ici.</p></div>
+</main>
+</body>
+</html>

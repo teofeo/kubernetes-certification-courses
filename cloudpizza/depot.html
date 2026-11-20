@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le dépôt Git de CloudPizza · Cours Kubernetes</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+<script src="../assets/js/nav.js" data-page="cloudpizza/depot"></script>
+<script src="../assets/js/cloudpizza-repo.js" defer></script>
+<script src="../assets/js/cloudpizza-repo-ckad.js" defer></script>
+<script src="../assets/js/depot.js" defer></script>
+</head>
+<body>
+<main class="content wide">
+<div class="badges"><span class="badge">🍕 L'univers CloudPizza</span></div>
+<h1>📂 Le dépôt Git de CloudPizza</h1>
+<p class="lead">Tous les manifestes de l'application, réunis au même endroit et cohérents entre eux. C'est le dépôt qu'Argo CD applique en production. Les exemples du cours en sont des extraits.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Sofia : « Chaque page du cours montre un morceau de YAML. Ici, on voit le puzzle complet : sept services, la base, le cache, les Jobs, le réseau. » Inès : « Et surtout, on voit ce que la sécurité a changé. Comparez les deux étapes : chaque ligne ajoutée bloque une étape de l'attaque. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 Comment l'utiliser</span>
+<ul>
+<li><strong>Fin de la KCNA</strong> : l'application tourne. Elle contient encore les failles exploitées dans le <a href="../kcsa/00-prologue/02-la-nuit-ou-cloudpizza-a-ete-piratee.html">prologue de la KCSA</a>.</li>
+<li><strong>Fin de la KCSA</strong> : la même application, protégée couche par couche.</li>
+<li><strong>Fin de la CKAD</strong> : le programme fidélité est livré (<code>apps/fidelite</code>, son chart Helm, sa CRD).</li>
+<li><strong>± Différences</strong> : les lignes retirées (−) et ajoutées (+) pendant la dernière étape (la CKAD). Les fichiers <span class="rt-tag new">nouveau</span> et <span class="rt-tag mod">modifié</span> sont signalés dans l'arborescence.</li>
+<li>Exercice : avant de regarder la version KCSA d'un fichier, cherche toi-même ce qui ne va pas dans la version KCNA.</li>
+</ul></div>
+
+<div data-depot></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le dépôt grandit avec le parcours : la <strong>CKAD</strong> y a ajouté le service <code>fidelite</code>, ses probes, ses sidecars et son chart Helm ; en <strong>CKA</strong>, Jade y versionnera la configuration du cluster lui-même. Pour t'entraîner à lire ce genre de fichiers, va à l'<span class="spiral">🔁 Atelier de lecture</span> de la révision.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STRIDE, MITRE ATT&CK et compagnie · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/06-compliance-and-security-frameworks/02-threat-modelling-frameworks/01-stride-et-mitre-attack"></script>
+</head>
+<body>
+<main class="content">
+<h1>STRIDE, MITRE ATT&amp;CK et compagnie</h1>
+<p class="lead">Modéliser les menaces, c'est répondre méthodiquement à « qu'est-ce qui peut mal tourner ? ». Des méthodes existent pour ne rien oublier : STRIDE pour classer les menaces, ATT&amp;CK pour connaître les techniques réelles, et quelques autres.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Avant de lancer le nouveau service de <code>fidelite</code>, Inès réunit l'équipe une heure. Le diagramme de flux au mur, elle passe chaque flèche au crible des six lettres de STRIDE. Résultat : neuf menaces identifiées, chacune avec une parade, <em>avant</em> la première ligne de code.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : STRIDE, six familles de menaces</span>
+<div class="table-wrap"><table>
+<tr><th>Lettre</th><th>Menace</th><th>Propriété violée</th><th>Exemple Kubernetes</th><th>Parade</th></tr>
+<tr><td><strong>S</strong></td><td>Spoofing (usurpation)</td><td>Authentification</td><td>Jeton de ServiceAccount volé</td><td>Jetons liés et courts, mTLS</td></tr>
+<tr><td><strong>T</strong></td><td>Tampering (altération)</td><td>Intégrité</td><td>Image remplacée dans le registre</td><td>Signature, digest, admission</td></tr>
+<tr><td><strong>R</strong></td><td>Repudiation (répudiation)</td><td>Non-répudiation</td><td>« Ce n'est pas moi qui ai supprimé ce Deployment »</td><td>Audit, identités individuelles</td></tr>
+<tr><td><strong>I</strong></td><td>Information disclosure (divulgation)</td><td>Confidentialité</td><td>Secrets lisibles, etcd en clair</td><td>RBAC, chiffrement</td></tr>
+<tr><td><strong>D</strong></td><td>Denial of service</td><td>Disponibilité</td><td>Pod sans limits</td><td>Limits, quotas, APF</td></tr>
+<tr><td><strong>E</strong></td><td>Elevation of privilege</td><td>Autorisation</td><td>Pod privilégié → root sur le node</td><td>PSS restricted, RBAC minimal</td></tr>
+</table></div>
+</div>
+
+<h2>🗺️ Le schéma : les autres méthodes</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Panorama des méthodes de threat modeling">
+  <rect class="cp" x="10" y="10" width="210" height="90" rx="12"/><text class="t tb" x="115" y="34">STRIDE</text><text class="t ts" x="115" y="56">Microsoft · 6 catégories</text><text class="t ts" x="115" y="74">par flux du DFD</text>
+  <rect class="rd" x="235" y="10" width="210" height="90" rx="12"/><text class="t tb" x="340" y="34">MITRE ATT&amp;CK</text><text class="t ts" x="340" y="56">tactiques → techniques</text><text class="t ts" x="340" y="74">observées en vrai</text>
+  <rect class="pu" x="460" y="10" width="210" height="90" rx="12"/><text class="t tb" x="565" y="34">Threat Matrix K8s</text><text class="t ts" x="565" y="56">Microsoft · ATT&amp;CK</text><text class="t ts" x="565" y="74">appliqué à Kubernetes</text>
+  <rect class="b" x="10" y="115" width="210" height="85" rx="12"/><text class="t tb" x="115" y="139">PASTA</text><text class="t ts" x="115" y="161">7 étapes, orientée</text><text class="t ts" x="115" y="179">risque métier</text>
+  <rect class="b" x="235" y="115" width="210" height="85" rx="12"/><text class="t tb" x="340" y="139">Arbres d'attaque</text><text class="t ts" x="340" y="161">objectif à la racine,</text><text class="t ts" x="340" y="179">chemins en branches</text>
+  <rect class="b" x="460" y="115" width="210" height="85" rx="12"/><text class="t tb" x="565" y="139">DREAD · CVSS</text><text class="t ts" x="565" y="161">noter la gravité</text><text class="t ts" x="565" y="179">pour prioriser</text>
+</svg>
+<figcaption>STRIDE pour trouver, ATT&amp;CK pour connaître, DREAD/CVSS pour prioriser.</figcaption>
+</figure>
+
+<h2>MITRE ATT&amp;CK en deux mots</h2>
+<p>Une base de connaissances publique de <strong>tactiques</strong> (le « pourquoi » : accès initial, exécution, persistance, élévation de privilèges, évasion des défenses, accès aux identifiants, découverte, mouvement latéral, collecte, impact) et de <strong>techniques</strong> (le « comment »), issues d'attaques réelles. La matrice <strong>Containers</strong> couvre Kubernetes et les conteneurs. Les règles de Falco sont souvent étiquetées avec ces tactiques.</p>
+
+<h2>Les quatre questions du threat modeling</h2>
+<ol>
+<li>Sur quoi travaille-t-on ? (le DFD)</li>
+<li>Qu'est-ce qui peut mal tourner ? (STRIDE, ATT&amp;CK)</li>
+<li>Que va-t-on faire ? (parades, risques acceptés)</li>
+<li>Avons-nous bien travaillé ? (revue, mise à jour)</li>
+</ol>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le <strong>R</strong> de STRIDE est <strong>Repudiation</strong> (nier une action), pas « Ransomware ».</li>
+<li>STRIDE <strong>classe</strong> des menaces ; ATT&amp;CK <strong>décrit</strong> des techniques d'attaquants ; DREAD ou CVSS <strong>notent</strong> la gravité.</li>
+<li>Le CIS Benchmark n'est pas une méthode de threat modeling.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>STRIDE : Spoofing, Tampering, Repudiation, Information disclosure, Denial of service, Elevation of privilege.</li>
+<li>MITRE ATT&amp;CK : tactiques et techniques réelles ; matrice Containers ; Threat Matrix for Kubernetes.</li>
+<li>Autres : PASTA, arbres d'attaque ; DREAD/CVSS pour prioriser.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est la méthode derrière tout le <span class="spiral">🔁 domaine 4</span> : frontières de confiance (4.1) et chaîne d'attaque (4.2 à 4.7).</p></div>
+</main>
+</body>
+</html>

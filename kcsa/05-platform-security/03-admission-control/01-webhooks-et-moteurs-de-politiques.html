@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Webhooks et moteurs de politiques · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/03-admission-control/01-webhooks-et-moteurs-de-politiques"></script>
+</head>
+<body>
+<main class="content">
+<h1>Webhooks et moteurs de politiques</h1>
+<p class="lead">L'admission est la dernière porte avant etcd. Au-delà des contrôleurs intégrés (PodSecurity, NodeRestriction…), on peut y brancher ses <strong>propres règles</strong> : c'est le « policy as code ».</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La liste d'Inès : « Images seulement depuis <code>registry.cloudpizza.fr</code>. Pas de tag <code>latest</code>. Un label <code>equipe</code> obligatoire. Des limits partout. » Pod Security Admission ne sait faire aucune de ces règles.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux types de webhooks, plusieurs moteurs</span>
+<ul>
+<li><strong>MutatingAdmissionWebhook</strong> : modifie l'objet (ajouter des labels, des valeurs par défaut, injecter un sidecar). Passe <strong>en premier</strong>.</li>
+<li><strong>ValidatingAdmissionWebhook</strong> : accepte ou refuse l'objet final. Passe <strong>après</strong>.</li>
+<li><strong>Moteurs de politiques</strong> qui s'installent comme webhooks : <strong>OPA Gatekeeper</strong> (politiques en <strong>Rego</strong>, OPA gradué à la CNCF) et <strong>Kyverno</strong> (politiques en <strong>YAML</strong>, projet CNCF).</li>
+<li>Alternative <strong>native</strong>, sans webhook : <strong>ValidatingAdmissionPolicy</strong> (règles en CEL, page suivante).</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Phases mutating puis validating de l'admission">
+  <rect class="gr" x="10" y="70" width="110" height="56" rx="10"/><text class="t tb" x="65" y="94">requête</text><text class="t ts" x="65" y="112">authN, authZ ✔</text>
+  <rect class="pu" x="160" y="50" width="160" height="96" rx="12"/><text class="t tb" x="240" y="74">① Mutating</text><text class="t ts" x="240" y="96">intégrés + webhooks</text><text class="t ts" x="240" y="114">ajoute, corrige</text><text class="t ts" x="240" y="132">injecte un sidecar</text>
+  <rect class="cp" x="360" y="50" width="160" height="96" rx="12"/><text class="t tb" x="440" y="74">② Validating</text><text class="t ts" x="440" y="96">PodSecurity, VAP,</text><text class="t ts" x="440" y="114">Kyverno, Gatekeeper</text><text class="t ts" x="440" y="132">accepte ou refuse</text>
+  <rect class="nd" x="560" y="70" width="110" height="56" rx="10"/><text class="t tb" x="615" y="102">etcd</text>
+  <path class="ln" d="M120,98 H156"/><path class="ln" d="M320,98 H356"/><path class="ln" d="M520,98 H556"/>
+</svg>
+<figcaption>On modifie d'abord, puis on valide l'objet tel qu'il sera réellement stocké.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : la même règle, deux moteurs</h2>
+<pre><code class="yaml">
+# Kyverno : interdire le tag latest (YAML)
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: pas-de-latest
+spec:
+  validationFailureAction: Enforce        # Audit = seulement signaler
+  rules:
+  - name: tag-obligatoire
+    match:
+      any:
+      - resources: { kinds: ["Pod"] }
+    validate:
+      message: "Le tag latest est interdit."
+      pattern:
+        spec:
+          containers:
+          - image: "!*:latest"
+</code></pre>
+<pre><code class="txt">
+# OPA Gatekeeper : la logique d'un ConstraintTemplate, en Rego
+violation[{"msg": msg}] {
+  c := input.review.object.spec.containers[_]
+  endswith(c.image, ":latest")
+  msg := sprintf("image %v : tag latest interdit", [c.image])
+}
+</code></pre>
+
+<h2>Le réglage qui compte : failurePolicy</h2>
+<div class="table-wrap"><table>
+<tr><th><code>failurePolicy</code></th><th>Si le webhook ne répond pas</th><th>Conséquence</th></tr>
+<tr><td><code>Fail</code></td><td>La requête est <strong>refusée</strong></td><td>Sûr, mais une panne du webhook bloque les déploiements</td></tr>
+<tr><td><code>Ignore</code></td><td>La requête est <strong>acceptée</strong></td><td>Disponible, mais un attaquant qui fait tomber le webhook contourne la règle</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Mutating avant validating</strong>, toujours.</li>
+<li>Le droit de modifier les <code>MutatingWebhookConfiguration</code> permet d'intercepter et de modifier <strong>tous</strong> les objets : droit d'administrateur.</li>
+<li>Gatekeeper = <strong>Rego</strong> ; Kyverno = <strong>YAML</strong> natif. Les deux peuvent valider, Kyverno peut aussi muter et générer des objets.</li>
+<li>Exclure avec soin <code>kube-system</code> et le namespace du moteur lui-même, pour ne pas bloquer le cluster.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Mutating (modifie) puis Validating (accepte/refuse).</li>
+<li>Policy as code : OPA Gatekeeper (Rego), Kyverno (YAML).</li>
+<li><code>failurePolicy: Fail</code> pour les règles de sécurité critiques.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Admission</span> (KCNA, étape ③), <span class="spiral">🔁 Pod Security Admission</span> (3.2). L'injection de sidecar du <strong>service mesh</strong> (5.4) est un mutating webhook ; un webhook malveillant est une technique de <strong>persistance</strong> (4.2).</p></div>
+</main>
+</body>
+</html>

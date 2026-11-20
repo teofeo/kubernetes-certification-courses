@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 5 : Services and Networking · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/05-services-and-networking/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Domaine 5</span><span class="badge muted">20 % de l'examen</span></div>
+<h1>Domaine 5 : Services and Networking</h1>
+<p class="lead">Rendre l'application joignable par ceux qui doivent la joindre, et seulement par eux : Services, Ingress et NetworkPolicies.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p><code>fidelite</code> est déployé, mais personne ne peut l'appeler. <code>commandes</code> doit lui envoyer chaque commande payée ; l'application mobile doit lire les soldes via <code>fidelite.cloudpizza.fr</code> ; et Inès exige que personne d'autre ne puisse joindre ses Pods.</p>
+</div>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>NetworkPolicies (5.1)</strong> : qui peut parler à qui, et comment le vérifier.</li>
+<li><strong>Services (5.2)</strong> : exposer, nommer, trouver et réparer un accès.</li>
+<li><strong>Ingress (5.3)</strong> : ouvrir l'application au monde, en HTTP et HTTPS.</li>
+</ol>
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

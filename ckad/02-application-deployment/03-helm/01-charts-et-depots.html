@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charts, dépôts et releases · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/03-helm/01-charts-et-depots"></script>
+</head>
+<body>
+<main class="content">
+<h1>Charts, dépôts et releases</h1>
+<p class="lead">Helm installe des applications empaquetées (<strong>charts</strong>), trouvées dans des <strong>dépôts</strong>. Chaque installation est une <strong>release</strong>, avec un nom, un namespace et des révisions.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pour le cache des soldes, Jade propose d'installer redis avec un chart officiel plutôt que d'écrire le StatefulSet. Nora : « Où on trouve le chart ? Et comment on sait ce qu'il installe ? » Malik : « <code>helm repo add</code>, <code>helm search</code>, <code>helm show values</code>. Dans cet ordre. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois mots</span>
+<ul>
+<li><strong>Chart</strong> : un paquet de modèles de manifestes (templates) + des valeurs par défaut (<code>values.yaml</code>) + des métadonnées (<code>Chart.yaml</code>). Il a sa propre version, distincte de celle de l'application (<code>appVersion</code>).</li>
+<li><strong>Dépôt</strong> : un serveur HTTP qui publie des charts (<code>helm repo add</code>), ou un registre OCI (<code>oci://…</code>).</li>
+<li><strong>Release</strong> : une installation d'un chart, avec un nom unique dans son namespace. Helm stocke son historique dans des Secrets du namespace.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Dépôt, chart, release">
+  <rect class="pu" x="10" y="40" width="160" height="60" rx="8"/><text class="t tb" x="90" y="64">dépôt</text><text class="t ts" x="90" y="82">bitnami / oci://…</text>
+  <rect class="cp" x="210" y="40" width="160" height="60" rx="8"/><text class="t tb" x="290" y="64">chart redis</text><text class="t ts" x="290" y="82">templates + values</text>
+  <rect class="nd" x="410" y="15" width="260" height="46" rx="8"/><text class="t ts" x="540" y="36">release « soldes » (ns fidelite)</text><text class="t ts" x="540" y="52">révisions 1, 2, 3…</text>
+  <rect class="nd" x="410" y="80" width="260" height="46" rx="8"/><text class="t ts" x="540" y="101">release « cache-lyon » (ns lyon)</text><text class="t ts" x="540" y="117">même chart, autres valeurs</text>
+  <path class="ln" d="M170,70 H207"/><path class="ln" d="M370,62 L407,40"/><path class="ln" d="M370,78 L407,100"/>
+</svg>
+<figcaption>Un chart peut être installé plusieurs fois : une release par installation.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ helm repo add bitnami https://charts.bitnami.com/bitnami
+$ helm repo update                                      # rafraîchir l'index des dépôts
+$ helm repo list
+$ helm search repo redis                                # chercher dans les dépôts ajoutés
+NAME            CHART VERSION   APP VERSION   DESCRIPTION
+bitnami/redis   20.6.1          7.4.2         Redis(R) is an open source…
+$ helm search repo bitnami/redis --versions | head -4   # toutes les versions du chart
+$ helm show values bitnami/redis | less                 # les valeurs configurables
+$ helm list -A                                          # les releases de tous les namespaces
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ helm list -n fidelite                     # releases d'un namespace
+$ helm list -A --failed                     # releases en échec
+$ helm list -A --pending                    # bloquées en pending-install / pending-upgrade
+$ helm pull bitnami/redis --untar           # télécharger le chart pour le lire
+</code></pre>
+<p>La documentation <code>helm.sh/docs</code> est autorisée pendant l'examen.</p></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (3 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite</div>
+<p>Écris dans <code>/opt/course/17/releases.txt</code> les releases Helm de tous les namespaces. Puis écris dans <code>/opt/course/17/version.txt</code> la version du chart utilisée par la release <code>soldes</code> du namespace <code>fidelite</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ helm list -A &gt; /opt/course/17/releases.txt
+$ helm list -n fidelite --filter '^soldes$'
+NAME     NAMESPACE  REVISION  STATUS    CHART          APP VERSION
+soldes   fidelite   3         deployed  redis-20.6.1   7.4.2
+$ echo "20.6.1" &gt; /opt/course/17/version.txt
+</code></pre>
+<p>La colonne CHART donne <code>nom-version</code> du chart ; APP VERSION, la version de l'application.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Oublier <code>-n</code> ou <code>-A</code> : <code>helm list</code> ne montre que le namespace courant.</li>
+<li>Confondre version du chart et version de l'application.</li>
+<li><code>helm search hub</code> cherche sur Artifact Hub (Internet) ; <code>search repo</code> dans les dépôts ajoutés.</li>
+<li>Oublier <code>helm repo update</code> : les nouvelles versions n'apparaissent pas.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Chart (paquet), dépôt (source), release (installation nommée).</li>
+<li><code>repo add/update/list</code>, <code>search repo</code>, <code>show values</code>, <code>list -A</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Helm a été présenté en <span class="spiral">🔁 KCNA (Helm et Kustomize)</span>. Page suivante : installer et configurer un chart.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les registres · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/01-containerization/03-registres"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les registres</h1>
+<p class="lead">Le registre, c'est l'entrepôt central où l'on range les recettes surgelées pour que toutes les pizzerias puissent venir les chercher.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>L'image <code>commandes:1.1</code> existe sur le portable de Malik. Jade doit la lancer sur trois serveurs. Copier un fichier à la main sur chaque machine ? Non : l'équipe installe un <strong>registre</strong> privé, <code>registry.cloudpizza.fr</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>registre</strong> (<em>container registry</em>) est un serveur qui <strong>stocke et distribue des images</strong>. On y <strong>pousse</strong> (<code>push</code>) une image après l'avoir construite, et chaque machine qui veut l'exécuter la <strong>tire</strong> (<code>pull</code>).</p>
+<p>Comme les images sont faites de couches, une machine ne télécharge que les couches qu'elle n'a pas encore.</p>
+</div>
+
+<h2>🗺️ Le schéma : build, push, pull</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Construire, pousser et tirer une image">
+  <rect class="pd" x="20" y="80" width="150" height="60" rx="10"/><text class="t tb" x="95" y="106">💻 Malik</text><text class="t ts" x="95" y="125">docker build</text>
+  <rect class="pu" x="260" y="70" width="160" height="80" rx="10"/><text class="t tb" x="340" y="102">📦 Registre</text><text class="t ts" x="340" y="122">registry.cloudpizza.fr</text>
+  <rect class="nd" x="510" y="20" width="150" height="46" rx="8"/><text class="t" x="585" y="48">Serveur 1</text>
+  <rect class="nd" x="510" y="87" width="150" height="46" rx="8"/><text class="t" x="585" y="115">Serveur 2</text>
+  <rect class="nd" x="510" y="154" width="150" height="46" rx="8"/><text class="t" x="585" y="182">Serveur 3</text>
+  <path class="ln" d="M170,110 H256"/><text class="t ts" x="213" y="100">push</text>
+  <path class="ln" d="M420,95 L506,45"/><path class="ln" d="M420,110 H506"/><path class="ln" d="M420,125 L506,175"/>
+  <text class="t ts" x="463" y="90">pull</text>
+</svg>
+<figcaption>On construit une fois, on distribue partout.</figcaption>
+</figure>
+
+<h2>Lire le nom complet d'une image</h2>
+<pre><code class="txt">
+registry.cloudpizza.fr / equipe-back / commandes : 1.1
+└──── registre ──────┘   └─ chemin ┘   └ dépôt ┘  └ tag ┘
+</code></pre>
+<ul>
+<li>Le <strong>registre</strong> : le serveur (son nom de domaine).</li>
+<li>Le <strong>repository</strong> (dépôt) : la collection de toutes les versions d'une même image, ici <code>equipe-back/commandes</code>.</li>
+<li>Le <strong>tag</strong> : la version précise.</li>
+</ul>
+<p>Si on n'écrit pas de registre, c'est <strong>Docker Hub</strong> (<code>docker.io</code>) par défaut. Ainsi <code>nginx</code> veut dire en réalité <code>docker.io/library/nginx:latest</code>.</p>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ docker login registry.cloudpizza.fr     # registre privé : il faut s'authentifier
+$ docker push registry.cloudpizza.fr/equipe-back/commandes:1.1
+1.1: digest: sha256:4b1f9e… size: 1784    # le registre renvoie le digest de l'image
+
+# sur un serveur :
+$ docker pull registry.cloudpizza.fr/equipe-back/commandes:1.1
+a1b2c3: Already exists                     # couche déjà présente (python:3.12-slim)
+d4e5f6: Pull complete                      # seule la nouvelle couche est téléchargée
+</code></pre>
+
+<h2>Quelques registres connus</h2>
+<div class="table-wrap"><table>
+<tr><th>Registre</th><th>Particularité</th></tr>
+<tr><td>Docker Hub</td><td>Le registre public par défaut, avec les images « officielles ».</td></tr>
+<tr><td>GitHub Container Registry, Quay.io</td><td>Registres publics ou privés hébergés.</td></tr>
+<tr><td>Amazon ECR, Google Artifact Registry, Azure ACR</td><td>Les registres des grands clouds.</td></tr>
+<tr><td><strong>Harbor</strong></td><td>Registre open source à installer chez soi. Projet <strong>gradué de la CNCF</strong>, avec scan de vulnérabilités et signatures.</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Registre ≠ repository.</strong> Le registre est le serveur, le repository est une collection de versions d'une image.</li>
+<li><strong>Une image publique n'est pas forcément sûre.</strong> N'importe qui peut publier sur Docker Hub. On privilégie les images officielles ou vérifiées, et on les scanne.</li>
+<li>Pour tirer depuis un registre privé, Kubernetes a besoin d'identifiants : on les fournit via un Secret de type <code>imagePullSecrets</code> (on le reverra).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Un registre <strong>stocke et distribue</strong> les images : <code>push</code> pour envoyer, <code>pull</code> pour récupérer.</li>
+<li>Nom complet : <code>registre/chemin/dépôt:tag</code>. Docker Hub est le registre par défaut.</li>
+<li>Seules les couches manquantes sont téléchargées.</li>
+<li><strong>Harbor</strong> est le registre open source de la CNCF.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Plus tard, dans un cluster, c'est le <strong>kubelet</strong> de chaque node qui demandera à tirer l'image. Si le nom est faux ou les identifiants absents, tu verras l'état <code>ImagePullBackOff</code> <span class="spiral">🔁 Troubleshooting</span>. Mais d'abord : que se passe-t-il vraiment quand un conteneur démarre ? Ouvrons le capot.</p></div>
+</main>
+</body>
+</html>

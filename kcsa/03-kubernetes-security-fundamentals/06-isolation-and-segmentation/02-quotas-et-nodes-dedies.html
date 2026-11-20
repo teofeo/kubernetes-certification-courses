@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quotas, limites et nodes dédiés · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/06-isolation-and-segmentation/02-quotas-et-nodes-dedies"></script>
+</head>
+<body>
+<main class="content">
+<h1>Quotas, limites et nodes dédiés</h1>
+<p class="lead">Isoler, c'est aussi empêcher un workload de <strong>priver les autres</strong> de ressources, et pouvoir placer les charges sensibles sur des machines à part.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le mineur de l'incident n'avait aucune limite : il a pris 16 cœurs, et le service de paiement a commencé à expirer. Inès : « Ce n'était pas seulement un vol de CPU, c'était un déni de service contre nos propres clients. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois outils</span>
+<ul>
+<li><strong>ResourceQuota</strong> : plafond <strong>total</strong> d'un namespace (CPU, mémoire, nombre de Pods, de Services, de Secrets…).</li>
+<li><strong>LimitRange</strong> : valeurs <strong>par défaut</strong> et bornes <strong>par conteneur</strong>, pour qu'aucun Pod n'arrive sans limites.</li>
+<li><strong>Nodes dédiés</strong> : <strong>taints</strong> (le node repousse) + <strong>tolerations</strong> et <strong>nodeSelector/affinity</strong> (le Pod autorisé y va).</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Nodes dédiés au paiement grâce à un taint et une toleration">
+  <rect class="nd" x="10" y="20" width="300" height="160" rx="12"/><text class="t tb" x="160" y="44">nodes généraux</text>
+  <rect class="pd" x="30" y="60" width="120" height="40" rx="8"/><text class="t ts" x="90" y="84">front</text>
+  <rect class="pd" x="170" y="60" width="120" height="40" rx="8"/><text class="t ts" x="230" y="84">promo franchise</text>
+  <rect class="cp" x="370" y="20" width="300" height="160" rx="12"/><text class="t tb" x="520" y="44">nodes « pci »</text><text class="t ts tm" x="520" y="62">taint dedie=pci:NoSchedule</text>
+  <rect class="pd" x="400" y="80" width="240" height="40" rx="8"/><text class="t ts" x="520" y="104">paiement (toleration + nodeSelector)</text>
+  <path class="lnr" d="M230,100 C300,150 360,150 396,120"/><text class="t ts tr" x="320" y="165">⛔ pas de toleration</text>
+</svg>
+<figcaption>Le taint repousse ; la toleration autorise ; le nodeSelector attire.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: plafond
+  namespace: franchise-lyon
+spec:
+  hard:
+    requests.cpu: "4"
+    limits.cpu: "8"
+    requests.memory: 8Gi
+    limits.memory: 16Gi
+    pods: "30"                 # aussi un plafond sur le nombre d'objets
+    secrets: "20"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: defauts
+  namespace: franchise-lyon
+spec:
+  limits:
+  - type: Container
+    default:        { cpu: "500m", memory: "256Mi" }   # limits si absentes
+    defaultRequest: { cpu: "100m", memory: "128Mi" }   # requests si absentes
+    max:            { cpu: "2",    memory: "2Gi" }     # aucun conteneur au-delà
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>ResourceQuota = total du namespace</strong> ; <strong>LimitRange = par conteneur/Pod</strong> (et valeurs par défaut).</li>
+<li>Avec un quota sur CPU/mémoire, un Pod <strong>sans requests/limits est refusé</strong>, sauf si un LimitRange lui en donne par défaut.</li>
+<li>Une <strong>toleration seule n'attire pas</strong> le Pod sur le node dédié : il faut aussi un nodeSelector ou une affinity.</li>
+<li>Un taint ne protège pas contre un utilisateur qui peut <strong>ajouter la toleration</strong> à son Pod : il faut une politique d'admission pour le contrôler.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>ResourceQuota (plafond du namespace) + LimitRange (défauts et bornes par conteneur).</li>
+<li>Limites CPU, mémoire, et nombre d'objets : protection contre le déni de service.</li>
+<li>Nodes dédiés : taint + toleration + nodeSelector/affinity.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Requests, limits, taints et tolerations</span> ont été vus en KCNA (Scheduling) sous l'angle du placement. Ici, ce sont des outils de sécurité. On les retrouve dans <strong>Denial of Service</strong> (4.3).</p></div>
+</main>
+</body>
+</html>

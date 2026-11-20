@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Canary avec les labels · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/01-deployment-strategies/02-canary"></script>
+</head>
+<body>
+<main class="content">
+<h1>Canary avec les labels</h1>
+<p class="lead">On envoie une petite part du trafic à la nouvelle version. Sans outil supplémentaire, la part est fixée par le <strong>nombre de Pods</strong> de chaque version derrière le même Service.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Bruno veut tester le nouveau calcul de points sur « environ un client sur dix ». Malik : « 9 Pods de la version stable, 1 Pod de la nouvelle, et un Service qui sélectionne les deux. Le compte est bon. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un label commun, un label qui distingue</span>
+<ul>
+<li>Deux Deployments : <code>fidelite</code> (stable) et <code>fidelite-canary</code>, avec chacun un selector distinct (<code>track=stable</code> / <code>track=canary</code>)…</li>
+<li>…mais des Pods qui portent tous <code>app=fidelite</code>.</li>
+<li>Le Service sélectionne seulement <code>app=fidelite</code> : il répartit le trafic sur tous les Pods.</li>
+<li>Part du canary ≈ Pods canary / Pods totaux (répartition aléatoire, donc approximative).</li>
+<li>Pour un pourcentage précis, indépendant du nombre de Pods : Gateway API (poids), service mesh, Argo Rollouts.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Canary par nombre de réplicas">
+  <rect class="cp" x="250" y="10" width="180" height="46" rx="8"/><text class="t tb" x="340" y="31">Service fidelite</text><text class="t ts tm" x="340" y="48">app: fidelite</text>
+  <g><rect class="pd" x="20" y="100" width="44" height="30" rx="5"/><rect class="pd" x="70" y="100" width="44" height="30" rx="5"/><rect class="pd" x="120" y="100" width="44" height="30" rx="5"/><rect class="pd" x="170" y="100" width="44" height="30" rx="5"/><rect class="pd" x="220" y="100" width="44" height="30" rx="5"/><rect class="pd" x="270" y="100" width="44" height="30" rx="5"/><rect class="pd" x="320" y="100" width="44" height="30" rx="5"/><rect class="pd" x="370" y="100" width="44" height="30" rx="5"/><rect class="pd" x="420" y="100" width="44" height="30" rx="5"/></g>
+  <rect class="nd" x="510" y="100" width="44" height="30" rx="5"/>
+  <text class="t ts" x="242" y="150">fidelite (stable, 1.1) · 9 Pods · track=stable</text>
+  <text class="t ts" x="560" y="150">canary (2.0) · 1 Pod</text>
+  <path class="ln" d="M300,56 L240,97"/><path class="ln" d="M380,56 L525,97"/><text class="ts" x="460" y="80">≈ 10 %</text>
+</svg>
+<figcaption>Le Service ignore le label <code>track</code> : il voit 10 Pods identiques pour lui.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fidelite-canary
+  namespace: fidelite
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: fidelite, track: canary }
+  template:
+    metadata:
+      labels: { app: fidelite, track: canary }    # app=fidelite : sélectionné par le Service
+    spec:
+      containers:
+      - name: fidelite
+        image: registry.cloudpizza.fr/fidelite:2.0
+</code></pre>
+<pre><code class="sh">
+$ k scale deploy fidelite -n fidelite --replicas=9            # stable
+$ k get pods -l app=fidelite -n fidelite -L track             # 9 stable + 1 canary
+$ for i in $(seq 1 20); do k exec deploy/front -n cloudpizza -- wget -qO- http://fidelite.fidelite/version; done | sort | uniq -c
+# succès : on augmente le canary et on réduit le stable, ou on passe la 2.0 dans le Deployment stable
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k create deployment fidelite-canary --image=registry.cloudpizza.fr/fidelite:2.0 --replicas=1 -n fidelite $do &gt; c.yaml
+# remplacer les labels app: fidelite-canary par app: fidelite + track: canary (selector ET template)
+$ k get endpointslices -l kubernetes.io/service-name=fidelite -n fidelite    # 10 adresses
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (7 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Service <code>vitrine</code> sélectionne <code>app=vitrine</code> ; le Deployment <code>vitrine-v1</code> a 4 réplicas. Crée le Deployment <code>vitrine-canary</code> (image <code>nginx:1.27-alpine</code>) qui reçoit environ 20 % du trafic, sans changer le nombre total de Pods (5).</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create deployment vitrine-canary --image=nginx:1.27-alpine --replicas=1 -n fidelite $do &gt; c.yaml
+</code></pre>
+<pre><code class="yaml">
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: vitrine, track: canary }
+  template:
+    metadata:
+      labels: { app: vitrine, track: canary }
+</code></pre>
+<pre><code class="sh">
+$ k apply -f c.yaml
+$ k get pods -l app=vitrine -n fidelite      # 4 v1 + 1 canary = 1/5 = 20 %
+</code></pre>
+<p>Le nombre total reste 5 : 4 stables + 1 canary. Le selector du canary doit être différent de celui de v1 (sinon v1 compterait le Pod canary comme le sien).</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Selector du canary identique à celui du stable : les deux Deployments se marchent dessus.</li>
+<li>Oublier le label commun : le canary ne reçoit aucun trafic.</li>
+<li>Croire que 1 Pod sur 10 donne exactement 10 % : c'est une moyenne.</li>
+<li>Le HPA du stable change les proportions en ajoutant des Pods.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Canary natif = deux Deployments, un label commun (Service), un label distinct (selectors).</li>
+<li>Part ≈ ratio des réplicas.</li>
+<li>Poids précis : Gateway API, mesh, Argo Rollouts.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les poids de la Gateway API ont été vus en <span class="spiral">🔁 KCNA (Ingress et Gateway API)</span>. Sous-domaine suivant : la stratégie par défaut, le rolling update, en détail.</p></div>
+</main>
+</body>
+</html>

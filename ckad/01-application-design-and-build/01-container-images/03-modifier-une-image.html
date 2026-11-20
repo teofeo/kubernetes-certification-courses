@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modifier une image existante · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/01-container-images/03-modifier-une-image"></script>
+</head>
+<body>
+<main class="content">
+<h1>Modifier une image existante</h1>
+<p class="lead">On part rarement de zéro : on ajoute un fichier, on change un utilisateur, on remplace une commande. Le bon réflexe : un nouveau Dockerfile qui part de l'image existante.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La franchise de Lyon utilise une image <code>nginx</code> pour son site, et veut la page « fidélité » dedans. Nora propose de lancer le conteneur, d'y copier le fichier et de faire un <code>docker commit</code>. Malik : « Ça marche, mais personne ne saura reproduire l'image. On écrit trois lignes de Dockerfile. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : FROM l'image existante, puis les changements</span>
+<ul>
+<li><code>FROM image:tag</code> reprend toutes ses couches ; on ajoute les nôtres par-dessus.</li>
+<li>On peut changer : les fichiers (<code>COPY</code>), les paquets (<code>RUN</code>), l'environnement (<code>ENV</code>), l'utilisateur (<code>USER</code>), le port documenté (<code>EXPOSE</code>), la commande (<code>CMD</code>/<code>ENTRYPOINT</code>).</li>
+<li><code>docker commit</code> fige un conteneur modifié à la main : possible, mais non reproductible et non relisible. À réserver au dépannage.</li>
+<li>Parfois, pas besoin de nouvelle image : <code>command</code>, <code>args</code>, <code>env</code> ou un volume dans le Pod suffisent.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="Image dérivée">
+  <rect class="gr" x="40" y="100" width="260" height="34" rx="6"/><text class="t ts" x="170" y="122">couches de nginx:1.27 (inchangées)</text>
+  <rect class="pd" x="40" y="60" width="260" height="34" rx="6"/><text class="t ts" x="170" y="82">+ COPY fidelite.html</text>
+  <rect class="pd" x="40" y="20" width="260" height="34" rx="6"/><text class="t ts" x="170" y="42">+ ENV / CMD modifiés</text>
+  <text class="t tb" x="170" y="152">lyon-site:1.0</text>
+  <rect class="nd" x="380" y="40" width="280" height="80" rx="8"/><text class="t tb" x="520" y="66">Sans nouvelle image ?</text><text class="t ts" x="520" y="86">command / args / env dans le Pod</text><text class="t ts" x="520" y="104">fichier monté depuis un ConfigMap</text>
+</svg>
+<figcaption>Une image dérivée ne recopie rien : elle ajoute des couches au-dessus de l'image de base.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<p class="code-label">lyon-site/Dockerfile</p>
+<pre><code class="txt">
+FROM nginx:1.27
+COPY fidelite.html /usr/share/nginx/html/fidelite.html
+ENV FRANCHISE=lyon
+EXPOSE 8080
+CMD ["nginx", "-g", "daemon off;"]
+</code></pre>
+<pre><code class="sh">
+$ docker build -t registry.cloudpizza.fr/lyon-site:1.0 .
+$ docker inspect registry.cloudpizza.fr/lyon-site:1.0 --format '{{.Config.Env}} {{.Config.Cmd}}'
+$ docker history registry.cloudpizza.fr/lyon-site:1.0 | head -4    # nos couches en haut
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : regarder une image avant de la modifier</span>
+<pre><code class="sh">
+$ docker inspect nginx:1.27 --format '{{.Config.User}} {{.Config.Entrypoint}} {{.Config.Cmd}} {{.Config.ExposedPorts}}'
+$ docker run --rm -it --entrypoint sh nginx:1.27      # explorer le système de fichiers
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-build · dossier /opt/course/3/</div>
+<p>Crée <code>/opt/course/3/Dockerfile</code> qui part de <code>nginx:1.27</code>, copie <code>/opt/course/3/index.html</code> dans <code>/usr/share/nginx/html/</code> et définit la variable <code>VERSION=3</code>. Construis l'image <code>lyon-site:3</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="txt">
+FROM nginx:1.27
+COPY index.html /usr/share/nginx/html/
+ENV VERSION=3
+</code></pre>
+<pre><code class="sh">
+$ cd /opt/course/3 && docker build -t lyon-site:3 .
+$ docker run --rm lyon-site:3 printenv VERSION      # vérifier : 3
+</code></pre>
+<p>Le chemin source de <code>COPY</code> est relatif au contexte : on construit depuis <code>/opt/course/3</code>.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Changer <code>CMD</code> sans regarder l'<code>ENTRYPOINT</code> de l'image de base : la commande devient un argument de l'entrypoint.</li>
+<li>Passer à <code>USER 10001</code> sur une image qui écrit dans des dossiers appartenant à root : erreurs de permission au démarrage.</li>
+<li><code>COPY</code> d'un fichier hors du contexte de build : interdit.</li>
+<li><code>docker commit</code> : image non reproductible.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Modifier une image = un Dockerfile <code>FROM</code> l'image existante.</li>
+<li><code>inspect</code> et <code>history</code> pour savoir ce qu'on modifie.</li>
+<li>Avant de reconstruire, se demander si le Pod (command, env, volume) ne suffit pas.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>L'image est prête. Reste à choisir la ressource Kubernetes qui va la faire tourner : un Deployment ? Un Job ? Un DaemonSet ?</p></div>
+</main>
+</body>
+</html>

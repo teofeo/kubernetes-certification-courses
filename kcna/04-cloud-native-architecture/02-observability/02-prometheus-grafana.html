@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prometheus et Grafana · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/02-observability/02-prometheus-grafana"></script>
+</head>
+<body>
+<main class="content">
+<h1>Prometheus et Grafana</h1>
+<p class="lead">Prometheus collecte et stocke les métriques, et déclenche les alertes. Grafana les met en images. Le duo le plus répandu du monde cloud native.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade veut un écran au mur du bureau avec la santé de CloudPizza en direct (commandes par minute, taux d'erreur, temps de réponse), et être <strong>réveillée</strong> seulement si quelque chose d'important casse. Pas pour un pic de CPU de 10 secondes.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p><strong>Prometheus</strong> (deuxième projet gradué de la CNCF, après Kubernetes) :</p>
+<ul>
+<li>fonctionne en mode <strong>pull</strong> : il <strong>va chercher</strong> (<em>scrape</em>) les métriques à intervalles réguliers, sur un point d'accès HTTP <code>/metrics</code> exposé par chaque cible ;</li>
+<li>stocke des <strong>séries temporelles</strong> : un nom de métrique, des <strong>labels</strong> (clé=valeur), et des valeurs horodatées ;</li>
+<li>se requête avec le langage <strong>PromQL</strong> ;</li>
+<li>évalue des <strong>règles d'alerte</strong> et envoie les alertes à l'<strong>Alertmanager</strong>, qui les regroupe, les déduplique et les route (e-mail, Slack, astreinte…).</li>
+</ul>
+<p><strong>Grafana</strong> se connecte à Prometheus (et à beaucoup d'autres sources) pour construire des <strong>tableaux de bord</strong>.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Architecture Prometheus">
+  <rect class="pd" x="15" y="20" width="160" height="44" rx="8"/><text class="t ts" x="95" y="47">Pods : /metrics</text>
+  <rect class="pd" x="15" y="80" width="160" height="44" rx="8"/><text class="t ts" x="95" y="107">node-exporter (nodes)</text>
+  <rect class="pd" x="15" y="140" width="160" height="44" rx="8"/><text class="t ts" x="95" y="167">kube-state-metrics</text>
+  <rect class="cp" x="250" y="70" width="170" height="70" rx="12"/><text class="t tb" x="335" y="98">Prometheus</text><text class="t ts" x="335" y="118">scrape · stocke · PromQL</text>
+  <rect class="nd" x="500" y="25" width="165" height="56" rx="10"/><text class="t tb" x="582" y="50">Grafana</text><text class="t ts" x="582" y="68">tableaux de bord</text>
+  <rect class="rd" x="500" y="130" width="165" height="56" rx="10"/><text class="t tb" x="582" y="155">Alertmanager</text><text class="t ts" x="582" y="173">→ Slack, astreinte</text>
+  <path class="ln" d="M246,95 L179,42" style="marker-end:none;marker-start:url(#arr)"/><path class="ln2" d="M250,105 H175"/><path class="ln2" d="M250,115 L175,162"/>
+  <text class="t ts" x="212" y="210">pull (scrape) ←</text>
+  <path class="ln" d="M500,53 L424,90" style="marker-end:none;marker-start:url(#arr)"/><text class="t ts" x="462" y="60">requêtes</text>
+  <path class="ln" d="M420,120 L496,152"/><text class="t ts" x="462" y="150">alertes</text>
+</svg>
+<figcaption>Prometheus tire les métriques des cibles. Grafana l'interroge pour afficher, l'Alertmanager reçoit ses alertes.</figcaption>
+</figure>
+
+<h2>Les sources de métriques classiques</h2>
+<ul>
+<li><strong>Les applications</strong>, instrumentées avec une bibliothèque cliente, exposent leurs métriques métier.</li>
+<li><strong>node-exporter</strong> (en DaemonSet) : CPU, mémoire, disque et réseau de chaque node.</li>
+<li><strong>kube-state-metrics</strong> : l'état des objets Kubernetes (répliques voulues ou disponibles, Pods en échec…).</li>
+<li>Le <strong>kubelet</strong> (cAdvisor) : la consommation des conteneurs.</li>
+<li>Des <strong>exporters</strong> pour les logiciels tiers (postgres-exporter, redis-exporter…).</li>
+</ul>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="txt">
+# Ce que l'API commandes expose sur http://commandes:8080/metrics
+http_requests_total{service="commandes",method="POST",code="200"} 184213
+http_requests_total{service="commandes",method="POST",code="500"} 312
+http_request_duration_seconds_bucket{service="commandes",le="0.5"} 180022
+</code></pre>
+<pre><code class="txt">
+# PromQL : taux d'erreurs 5xx sur les 5 dernières minutes
+sum(rate(http_requests_total{service="commandes",code=~"5.."}[5m]))
+  /
+sum(rate(http_requests_total{service="commandes"}[5m]))
+</code></pre>
+<pre><code class="yaml">
+# Règle d'alerte : ne réveiller Jade que si c'est sérieux ET durable
+groups:
+- name: cloudpizza
+  rules:
+  - alert: CommandesTauxErreurEleve
+    expr: |
+      sum(rate(http_requests_total{service="commandes",code=~"5.."}[5m]))
+        / sum(rate(http_requests_total{service="commandes"}[5m])) > 0.05
+    for: 10m                       # plus de 5 % d'erreurs pendant 10 minutes
+    labels:
+      severity: critical
+</code></pre>
+
+<h2>Pour aller plus loin</h2>
+<ul>
+<li>Pour les tâches trop courtes pour être « scrapées » (un Job), il existe la <strong>Pushgateway</strong>, une exception au modèle pull.</li>
+<li>Pour la haute disponibilité et la rétention longue : <strong>Thanos</strong> et <strong>Cortex</strong> (projets CNCF).</li>
+<li>Installation clé en main : le chart Helm <code>kube-prometheus-stack</code> (Prometheus Operator, Grafana, Alertmanager, exporters).</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Prometheus fonctionne en pull</strong> (sauf la Pushgateway).</li>
+<li><strong>Prometheus ne fait pas les logs</strong>, seulement les métriques. <strong>Grafana ne stocke pas</strong> les métriques, il les affiche.</li>
+<li><strong>metrics-server ≠ Prometheus</strong> : metrics-server fournit uniquement les métriques CPU et mémoire instantanées (pour le HPA et <code>kubectl top</code>), sans historique.</li>
+<li>Des labels avec trop de valeurs différentes (un identifiant de commande, par exemple) font exploser le nombre de séries : c'est le problème de la <strong>cardinalité</strong>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Prometheus</strong> : pull sur <code>/metrics</code>, séries temporelles avec labels, <strong>PromQL</strong>, règles d'alerte. Gradué à la CNCF.</li>
+<li><strong>Alertmanager</strong> : regroupe, déduplique et route les alertes.</li>
+<li><strong>Grafana</strong> : tableaux de bord.</li>
+<li>Sources : applications, node-exporter, kube-state-metrics, kubelet/cAdvisor, exporters.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les labels de Prometheus suivent la même logique que ceux de Kubernetes <span class="spiral">🔁 Labels</span>. Ces métriques servent aussi aux canaries <span class="spiral">🔁 Stratégies de déploiement</span> et au HPA via un adaptateur. Les métriques disent <em>qu'il y a</em> un problème. Pour savoir <em>où</em> dans la chaîne des services, il faut les traces, et leur standard : <strong>OpenTelemetry</strong>.</p></div>
+</main>
+</body>
+</html>

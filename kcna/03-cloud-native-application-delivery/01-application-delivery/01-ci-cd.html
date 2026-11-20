@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CI/CD · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/01-application-delivery/01-ci-cd"></script>
+</head>
+<body>
+<main class="content">
+<h1>CI/CD</h1>
+<p class="lead">De la modification du code à la production, sans intervention manuelle : construire, tester et livrer automatiquement, à chaque changement.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Aujourd'hui, une mise en production chez CloudPizza, c'est : Malik construit l'image sur son portable, la pousse, envoie un message à Jade, qui modifie le YAML et lance <code>kubectl apply</code>… le vendredi à 18 h. Deux fois sur dix, quelque chose est oublié. Sofia veut <strong>livrer plusieurs fois par jour, sans stress</strong>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li><strong>CI</strong> (<em>Continuous Integration</em>, intégration continue) : à chaque modification poussée dans Git, une chaîne automatique <strong>construit</strong> l'application, lance les <strong>tests</strong>, <strong>analyse</strong> le code et l'image (failles), puis <strong>publie</strong> une image versionnée dans le registre.</li>
+<li><strong>CD</strong> a deux sens proches :
+  <ul>
+  <li><strong>Continuous Delivery</strong> (livraison continue) : chaque version est <strong>prête</strong> à partir en production, mais un humain appuie sur le bouton.</li>
+  <li><strong>Continuous Deployment</strong> (déploiement continu) : chaque version validée part <strong>automatiquement</strong> en production.</li>
+  </ul></li>
+</ul>
+<p>Le principe clé : on construit <strong>une seule fois</strong> un artefact <strong>immuable</strong> (l'image, identifiée par son tag ou son digest), et c'est <strong>le même</strong> qui passe en test, en recette, puis en production.</p>
+</div>
+
+<h2>🗺️ Le schéma : le pipeline</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Pipeline CI/CD">
+  <rect class="gr" x="10" y="70" width="90" height="56" rx="10"/><text class="t tb" x="55" y="96">git push</text><text class="t ts" x="55" y="114">Malik</text>
+  <rect class="cp" x="125" y="70" width="80" height="56" rx="10"/><text class="t tb" x="165" y="102">build</text>
+  <rect class="cp" x="225" y="70" width="80" height="56" rx="10"/><text class="t tb" x="265" y="102">tests</text>
+  <rect class="cp" x="325" y="70" width="80" height="56" rx="10"/><text class="t tb" x="365" y="96">scan</text><text class="t ts" x="365" y="114">failles</text>
+  <rect class="pu" x="425" y="70" width="90" height="56" rx="10"/><text class="t tb" x="470" y="96">push</text><text class="t ts" x="470" y="114">registre</text>
+  <rect class="nd" x="540" y="70" width="130" height="56" rx="10"/><text class="t tb" x="605" y="96">déploiement</text><text class="t ts" x="605" y="114">test → prod</text>
+  <path class="ln" d="M100,98 H121"/><path class="ln" d="M205,98 H221"/><path class="ln" d="M305,98 H321"/><path class="ln" d="M405,98 H421"/><path class="ln" d="M515,98 H536"/>
+  <path class="zone" d="M118,55 H520 V140 H118 Z"/><text class="t tb tc" x="320" y="160">CI : intégration continue</text>
+  <text class="t tb tg" x="605" y="160">CD</text>
+  <text class="t ts tr" x="320" y="40">un test échoue ? la chaîne s'arrête, rien n'est publié</text>
+</svg>
+<figcaption>Chaque étape est automatique. Un échec arrête tout et prévient l'équipe en quelques minutes.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : un pipeline de CI</h2>
+<p class="code-label">.github/workflows/commandes.yaml (GitHub Actions)</p>
+<pre><code class="yaml">
+name: ci-commandes
+on:
+  push:
+    branches: [main]                   # à chaque push sur la branche principale
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - name: Tests
+      run: pytest                      # si un test échoue, tout s'arrête ici
+    - name: Construire l'image
+      run: docker build -t registry.cloudpizza.fr/commandes:${{ github.sha }} .
+    - name: Scanner l'image
+      run: trivy image --exit-code 1 --severity CRITICAL registry.cloudpizza.fr/commandes:${{ github.sha }}
+    - name: Publier
+      run: docker push registry.cloudpizza.fr/commandes:${{ github.sha }}
+      # tag = identifiant du commit : on sait exactement quel code est dans quelle image
+</code></pre>
+
+<h2>Les outils</h2>
+<ul>
+<li>Plateformes de CI : <strong>GitHub Actions</strong>, <strong>GitLab CI</strong>, <strong>Jenkins</strong>…</li>
+<li>CI native Kubernetes : <strong>Tekton</strong> (les étapes du pipeline sont des Pods), un projet de la CD Foundation.</li>
+<li>Scan d'images : <strong>Trivy</strong>, Grype… Signature : <strong>cosign</strong> (Sigstore).</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Continuous Delivery ≠ Continuous Deployment</strong> : la différence est l'approbation humaine avant la production.</li>
+<li><strong>On ne reconstruit pas l'image pour chaque environnement</strong> : on promeut la même image, et seule la configuration change.</li>
+<li>Une CI qui pousse elle-même dans le cluster (modèle « push ») doit détenir des identifiants du cluster : c'est un risque de sécurité. Le GitOps, page suivante, propose l'inverse.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>CI</strong> : build, tests, scan, publication de l'image, à chaque changement.</li>
+<li><strong>CD</strong> : Continuous <em>Delivery</em> (prêt, validation humaine) ou <em>Deployment</em> (automatique jusqu'en production).</li>
+<li>Un <strong>artefact immuable</strong> construit une fois, promu d'environnement en environnement.</li>
+<li>Bénéfices : livraisons fréquentes, petites, fiables, et retour rapide en cas d'erreur.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu retrouves la construction d'images <span class="spiral">🔁 Images et couches</span> et les registres <span class="spiral">🔁 Registres</span>. Il reste à faire arriver la nouvelle version dans le cluster. Plutôt que de laisser la CI pousser, on va laisser le cluster <strong>tirer</strong> son état depuis Git : c'est le <strong>GitOps</strong>.</p></div>
+</main>
+</body>
+</html>

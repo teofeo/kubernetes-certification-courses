@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sandboxes, VM légères et RuntimeClass · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/04-isolation-techniques/02-sandbox-et-runtimeclass"></script>
+</head>
+<body>
+<main class="content">
+<h1>Sandboxes, VM légères et RuntimeClass</h1>
+<p class="lead">Quand partager le noyau de l'hôte est un risque trop grand (code non fiable, clients multiples), on ajoute une barrière de plus : un noyau intermédiaire ou une micro-VM.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza veut proposer aux franchisés d'envoyer leurs propres <strong>scripts de promotions</strong>, exécutés dans le cluster. Inès refuse de les faire tourner avec <code>runc</code> à côté du service de paiement : « C'est du code que nous n'avons pas écrit. S'il exploite une faille du noyau, il est sur le node. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : ne plus partager le noyau</span>
+<ul>
+<li><strong>gVisor</strong> (runtime <code>runsc</code>) : un <strong>noyau en espace utilisateur</strong> intercepte les appels système du conteneur. Le vrai noyau n'en voit qu'une petite partie.</li>
+<li><strong>Kata Containers</strong> : chaque Pod tourne dans une <strong>micro-VM</strong> avec son propre noyau, isolée par un hyperviseur.</li>
+<li><strong>Firecracker</strong> : une technologie de micro-VM très légère (utilisée notamment par AWS Lambda), que Kata peut utiliser.</li>
+</ul>
+<p>Dans Kubernetes, on choisit ce runtime Pod par Pod avec une <strong>RuntimeClass</strong>.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Comparaison entre runc, gVisor et Kata Containers">
+  <text class="t tb" x="115" y="20">runc (défaut)</text><text class="t tb" x="340" y="20">gVisor</text><text class="t tb" x="565" y="20">Kata Containers</text>
+  <rect class="pd" x="35" y="34" width="160" height="40" rx="8"/><text class="t ts" x="115" y="58">conteneur</text>
+  <rect class="nd" x="35" y="160" width="160" height="40" rx="8"/><text class="t ts tb" x="115" y="184">noyau hôte (partagé)</text>
+  <path class="ln" d="M115,74 V156"/><text class="t ts" x="115" y="120">appels système directs</text>
+  <rect class="pd" x="260" y="34" width="160" height="40" rx="8"/><text class="t ts" x="340" y="58">conteneur</text>
+  <rect class="cp" x="260" y="96" width="160" height="40" rx="8"/><text class="t ts" x="340" y="114">Sentry : noyau</text><text class="t ts" x="340" y="128">en espace utilisateur</text>
+  <rect class="nd" x="260" y="160" width="160" height="40" rx="8"/><text class="t ts tb" x="340" y="184">noyau hôte</text>
+  <path class="ln" d="M340,74 V92"/><path class="ln" d="M340,136 V156"/>
+  <rect class="pd" x="485" y="34" width="160" height="40" rx="8"/><text class="t ts" x="565" y="58">conteneur</text>
+  <rect class="pu" x="485" y="86" width="160" height="56" rx="8"/><text class="t ts" x="565" y="106">micro-VM</text><text class="t ts" x="565" y="122">+ son propre noyau</text>
+  <rect class="nd" x="485" y="160" width="160" height="40" rx="8"/><text class="t ts tb" x="565" y="184">hyperviseur + hôte</text>
+  <path class="ln" d="M565,74 V82"/><path class="ln" d="M565,142 V156"/>
+  <text class="t ts" x="340" y="222">isolation croissante → mais aussi surcoût (performance, compatibilité)</text>
+</svg>
+<figcaption>Plus la barrière est épaisse, plus l'isolation est forte… et plus elle coûte.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : la RuntimeClass</h2>
+<pre><code class="yaml">
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: gvisor
+handler: runsc              # nom du handler configuré dans containerd / CRI-O sur les nodes
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: script-franchise
+  namespace: franchises
+spec:
+  runtimeClassName: gvisor  # ce Pod tourne dans le sandbox gVisor
+  containers:
+  - name: promo
+    image: registry.cloudpizza.fr/promo-runner:1.0
+</code></pre>
+
+<h2>Les niveaux d'isolation, du plus faible au plus fort</h2>
+<div class="table-wrap"><table>
+<tr><th>Niveau</th><th>Isolation</th><th>Quand</th></tr>
+<tr><td>Namespace Kubernetes</td><td>Logique (noms, RBAC, quotas), pas d'isolation d'exécution</td><td>Séparer des équipes de confiance</td></tr>
+<tr><td>Conteneur durci (runc)</td><td>Namespaces, cgroups, seccomp… noyau partagé</td><td>Cas général</td></tr>
+<tr><td>Sandbox (gVisor) / micro-VM (Kata)</td><td>Noyau intermédiaire ou dédié</td><td>Code non fiable, multi-clients</td></tr>
+<tr><td>Nodes dédiés</td><td>Machines séparées</td><td>Charges très sensibles</td></tr>
+<tr><td>Clusters séparés</td><td>Control planes séparés</td><td>Isolation maximale (prod / dev, clients)</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>La <strong>RuntimeClass</strong> choisit le runtime ; elle ne <strong>l'installe</strong> pas : le handler doit être configuré sur les nodes.</li>
+<li>gVisor = noyau en <strong>espace utilisateur</strong> ; Kata = <strong>VM</strong> légère avec un vrai noyau invité. Ne pas les confondre.</li>
+<li>Un sandbox a un coût : performances réduites et certaines applications incompatibles.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>runc partage le noyau ; <strong>gVisor</strong> l'intercepte ; <strong>Kata</strong> en donne un dédié via une micro-VM.</li>
+<li>On choisit le runtime avec <code>runtimeClassName</code> → objet <strong>RuntimeClass</strong> → <code>handler</code>.</li>
+<li>Pour du code non fiable : sandbox, nodes dédiés ou cluster séparé.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 RuntimeClass, gVisor et Kata</span> ont été cités en KCNA. On reparle des runtimes en 2.5 (Container Runtime) et de multi-tenance en 3.6.</p></div>
+</main>
+</body>
+</html>

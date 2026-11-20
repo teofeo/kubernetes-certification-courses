@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pourquoi un orchestrateur ? · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/01-pourquoi-un-orchestrateur"></script>
+</head>
+<body>
+<main class="content">
+<h1>Pourquoi un orchestrateur ?</h1>
+<p class="lead">Lancer un conteneur, c'est facile. En faire tourner 40, sur 5 machines, jour et nuit, sans jamais rien perdre, c'est une autre histoire.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Tous les services de CloudPizza sont maintenant des images. Jade a loué 4 serveurs. Pour tenir la charge d'un soir de match, il faut 3 copies de <code>commandes</code>, 2 de <code>front</code>, 2 de <code>paiement</code>… Elle commence un tableau Excel : « commandes-1 sur serveur A, commandes-2 sur serveur C… »</p>
+<div class="dialog"><p><b>Jade :</b> Et si le serveur C tombe à 21 h ? Je dois me réveiller pour relancer ses conteneurs ailleurs ?</p>
+<p><b>Sofia :</b> Non. Tu vas décrire ce que tu veux, et une machine va s'en occuper. C'est le rôle d'un <strong>orchestrateur</strong>.</p></div>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>orchestrateur de conteneurs</strong> gère un <strong>ensemble de machines comme une seule grande machine</strong>. On lui dit <em>quoi</em> faire tourner, et il décide <em>où</em> et <em>comment</em>, puis il <strong>surveille en permanence</strong> que tout reste comme demandé.</p>
+<p>Ses missions :</p>
+<ul>
+<li><strong>Placement</strong> (<em>scheduling</em>) : choisir la machine qui a la place pour chaque conteneur.</li>
+<li><strong>Auto-réparation</strong> (<em>self-healing</em>) : relancer ce qui plante, recréer ailleurs ce qui était sur une machine morte.</li>
+<li><strong>Mise à l'échelle</strong> (<em>scaling</em>) : ajouter ou retirer des copies selon la charge.</li>
+<li><strong>Découverte de services et répartition de charge</strong> : permettre aux services de se trouver et répartir le trafic.</li>
+<li><strong>Mises à jour progressives et retour arrière</strong> (<em>rolling update / rollback</em>).</li>
+<li><strong>Gestion de la configuration, des secrets et du stockage</strong>.</li>
+</ul>
+</div>
+
+<div class="box analogy"><span class="box-title">🎼 L'analogie</span>
+<p>Le mot vient de l'orchestre. Les musiciens (les conteneurs) savent jouer leur partie, mais il faut un chef qui décide qui joue quoi, quand, et qui remplace un violoniste malade sans arrêter le concert.</p></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Un orchestrateur pilote plusieurs serveurs">
+  <rect class="gr" x="20" y="20" width="160" height="60" rx="10"/><text class="t tb" x="100" y="46">👩‍🔧 Jade</text><text class="t ts" x="100" y="64">« je veux 3 commandes »</text>
+  <rect class="cp" x="250" y="15" width="220" height="70" rx="10"/><text class="t tb tc" x="360" y="45">Orchestrateur</text><text class="t ts" x="360" y="65">place · surveille · répare</text>
+  <path class="ln" d="M180,50 H246"/>
+  <rect class="nd" x="20" y="140" width="145" height="90" rx="10"/><text class="t" x="92" y="162">Serveur A</text>
+  <rect class="pd" x="38" y="175" width="110" height="22" rx="5"/><text class="t ts" x="93" y="191">commandes</text>
+  <rect class="pd" x="38" y="201" width="110" height="22" rx="5"/><text class="t ts" x="93" y="217">front</text>
+  <rect class="nd" x="185" y="140" width="145" height="90" rx="10"/><text class="t" x="257" y="162">Serveur B</text>
+  <rect class="pd" x="203" y="175" width="110" height="22" rx="5"/><text class="t ts" x="258" y="191">commandes</text>
+  <rect class="pd" x="203" y="201" width="110" height="22" rx="5"/><text class="t ts" x="258" y="217">paiement</text>
+  <rect class="rd" x="350" y="140" width="145" height="90" rx="10"/><text class="t tr" x="422" y="162">Serveur C 💥</text>
+  <text class="t ts tr" x="422" y="195">en panne</text>
+  <rect class="nd" x="515" y="140" width="145" height="90" rx="10"/><text class="t" x="587" y="162">Serveur D</text>
+  <rect class="pd" x="533" y="175" width="110" height="22" rx="5"/><text class="t ts" x="588" y="191">commandes ✨</text>
+  <rect class="pd" x="533" y="201" width="110" height="22" rx="5"/><text class="t ts" x="588" y="217">front</text>
+  <path class="ln2" d="M300,85 L92,136"/><path class="ln2" d="M340,85 L257,136"/><path class="lnd" d="M380,85 L422,136"/><path class="lng" d="M420,85 L587,136"/>
+  <text class="t ts tg" x="560" y="118">recréé ici automatiquement</text>
+</svg>
+<figcaption>Le serveur C tombe : l'orchestrateur recrée sa copie de <code>commandes</code> sur le serveur D, sans intervention humaine.</figcaption>
+</figure>
+
+<h2>Kubernetes, en quelques dates</h2>
+<ul>
+<li>Google fait tourner ses services sur un orchestrateur interne, <strong>Borg</strong>, depuis le milieu des années 2000.</li>
+<li><strong>2014</strong> : Google publie <strong>Kubernetes</strong> en open source, en s'inspirant de Borg.</li>
+<li><strong>2015</strong> : version 1.0. Kubernetes est donné à la toute nouvelle <strong>CNCF</strong> (Cloud Native Computing Foundation), dont il est le premier projet.</li>
+<li><strong>2018</strong> : premier projet <strong>gradué</strong> de la CNCF.</li>
+</ul>
+<p><strong>Kubernetes</strong> vient du grec <em>kubernêtês</em>, le <strong>timonier</strong>, celui qui tient la barre (d'où le logo en forme de gouvernail ☸). On l'abrège <strong>K8s</strong> : un K, 8 lettres, un s.</p>
+<p>D'autres orchestrateurs existent (Docker Swarm, HashiCorp Nomad, Apache Mesos), mais Kubernetes est devenu le standard de fait.</p>
+
+<h2>Le vocabulaire de base</h2>
+<ul>
+<li>Un <strong>cluster</strong> : l'ensemble des machines gérées par Kubernetes.</li>
+<li>Un <strong>node</strong> : une machine du cluster, physique ou virtuelle.</li>
+<li>Le <strong>control plane</strong> : le « cerveau » qui prend les décisions.</li>
+<li>Les <strong>worker nodes</strong> : les machines qui font tourner les applications.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Kubernetes ne construit pas les images</strong> : il les exécute (via un runtime). Construire, c'est le travail de la CI.</li>
+<li><strong>Kubernetes n'est pas une plateforme « tout compris »</strong> (PaaS) : il ne fournit pas de base de données, de CI/CD ni de monitoring prêts à l'emploi. Ce sont des briques qu'on ajoute.</li>
+<li>Kubernetes n'est pas réservé aux microservices, mais il brille surtout quand il y a beaucoup de conteneurs à gérer.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Un orchestrateur gère placement, auto-réparation, mise à l'échelle, découverte de services, mises à jour et configuration.</li>
+<li>Kubernetes vient de Google (Borg). Il est open source depuis 2014, et c'est le premier projet de la CNCF.</li>
+<li>Un cluster = un <strong>control plane</strong> (le cerveau) + des <strong>worker nodes</strong> (les bras).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as les conteneurs (sous-domaine 1.4). Maintenant, on ouvre le cerveau : de quoi est fait le <strong>control plane</strong> ?</p></div>
+</main>
+</body>
+</html>

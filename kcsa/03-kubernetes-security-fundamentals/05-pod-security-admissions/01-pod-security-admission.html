@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod Security Admission en pratique · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/05-pod-security-admissions/01-pod-security-admission"></script>
+</head>
+<body>
+<main class="content">
+<h1>Pod Security Admission en pratique</h1>
+<p class="lead"><strong>Pod Security Admission</strong> (PSA) est le contrôleur d'admission intégré qui applique les Pod Security Standards. On le pilote avec de simples <strong>labels sur les namespaces</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès veut passer <code>cloudpizza</code> en <em>restricted</em> sans casser la production un vendredi soir. Elle procède en deux temps : d'abord <strong>avertir</strong> et <strong>auditer</strong>, puis <strong>imposer</strong>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois modes, un niveau par mode</span>
+<ul>
+<li><code>enforce</code> : les Pods non conformes sont <strong>refusés</strong>.</li>
+<li><code>audit</code> : acceptés, mais une annotation est ajoutée à l'événement du <strong>journal d'audit</strong>.</li>
+<li><code>warn</code> : acceptés, mais l'utilisateur reçoit un <strong>avertissement</strong> (dans kubectl).</li>
+</ul>
+<p>Chaque mode peut avoir son propre niveau, et une <strong>version</strong> des règles (<code>latest</code> ou <code>v1.30</code>…).</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Pod Security Admission vérifie un Pod selon les labels du namespace">
+  <rect class="gr" x="10" y="70" width="120" height="60" rx="10"/><text class="t tb" x="70" y="96">nouveau Pod</text><text class="t ts" x="70" y="114">privileged: true</text>
+  <rect class="pu" x="180" y="55" width="190" height="90" rx="12"/><text class="t tb" x="275" y="80">Pod Security Admission</text><text class="t ts" x="275" y="102">lit les labels du</text><text class="t ts" x="275" y="118">namespace cible</text>
+  <path class="ln" d="M130,100 H176"/>
+  <rect class="rd" x="430" y="15" width="240" height="44" rx="8"/><text class="t ts" x="550" y="42">enforce=restricted → ⛔ refusé</text>
+  <rect class="b" x="430" y="78" width="240" height="44" rx="8"/><text class="t ts" x="550" y="105">audit=restricted → annotation d'audit</text>
+  <rect class="b" x="430" y="141" width="240" height="44" rx="8"/><text class="t ts" x="550" y="168">warn=restricted → avertissement kubectl</text>
+  <path class="lnr" d="M370,80 C400,80 400,37 426,37"/><path class="ln" d="M370,100 H426"/><path class="ln" d="M370,120 C400,120 400,163 426,163"/>
+</svg>
+<figcaption>Un seul contrôleur, trois réactions possibles selon les labels.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : la migration en douceur</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudpizza
+  labels:
+    pod-security.kubernetes.io/enforce: baseline        # on bloque déjà le pire
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted         # on prévient de ce qui casserait demain
+    pod-security.kubernetes.io/audit: restricted        # et on le trace dans l'audit
+</code></pre>
+<pre><code class="sh">
+# tester l'effet d'un passage en restricted sans rien changer (dry-run côté serveur)
+$ kubectl label --dry-run=server --overwrite ns cloudpizza \
+    pod-security.kubernetes.io/enforce=restricted
+Warning: existing pods in namespace "cloudpizza" violate the new PodSecurity enforce level "restricted:latest"
+Warning: legacy-export-7d9f: allowPrivilegeEscalation != false, runAsNonRoot != true
+</code></pre>
+
+<h2>Bon à savoir</h2>
+<ul>
+<li>PSA est <strong>activé par défaut</strong> depuis Kubernetes 1.25, qui a aussi <strong>supprimé PodSecurityPolicy</strong> (PSP).</li>
+<li>Sans label, un namespace est en <em>privileged</em> (sauf si une configuration par défaut est définie au niveau du cluster via <code>AdmissionConfiguration</code>).</li>
+<li>Des <strong>exemptions</strong> (utilisateurs, namespaces, RuntimeClasses) peuvent être configurées au niveau de l'API server.</li>
+<li>En <code>enforce</code>, PSA vérifie les <strong>Pods</strong> ; les Deployments non conformes sont acceptés mais leurs Pods sont refusés. <code>warn</code> et <code>audit</code> signalent dès le Deployment.</li>
+<li>Pour des règles plus fines (registre autorisé, labels obligatoires), on ajoute un moteur de politiques : Kyverno, OPA Gatekeeper, ValidatingAdmissionPolicy (5.7).</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le label est <code>pod-security.kubernetes.io/&lt;mode&gt;: &lt;niveau&gt;</code>, posé sur le <strong>namespace</strong>, pas sur le Pod.</li>
+<li><code>warn</code> et <code>audit</code> <strong>n'empêchent rien</strong>.</li>
+<li>Passer un namespace en <code>enforce</code> ne <strong>supprime pas</strong> les Pods existants non conformes ; il bloque les nouveaux (y compris leurs recréations).</li>
+<li>PSP n'existe plus : toute réponse qui propose de « créer une PodSecurityPolicy » sur un cluster récent est fausse.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>PSA = contrôleur d'admission intégré qui applique les PSS.</li>
+<li>Modes : <strong>enforce</strong> (refuse), <strong>audit</strong> (trace), <strong>warn</strong> (avertit).</li>
+<li>Labels de namespace ; version épinglable ; migration warn/audit → enforce.</li>
+<li>PSP supprimé en 1.25.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>PSA est un <span class="spiral">🔁 contrôleur d'admission</span> (étape ③ du parcours d'une requête). Les autres contrôleurs et moteurs de politiques sont vus en <strong>Admission Control</strong> (5.7).</p></div>
+</main>
+</body>
+</html>

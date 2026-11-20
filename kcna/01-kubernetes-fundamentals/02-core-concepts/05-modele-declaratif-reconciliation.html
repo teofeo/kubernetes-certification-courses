@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Modèle déclaratif et réconciliation · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/05-modele-declaratif-reconciliation"></script>
+</head>
+<body>
+<main class="content">
+<h1>Modèle déclaratif et réconciliation</h1>
+<p class="lead">On ne dit pas à Kubernetes <em>quoi faire</em>, on lui dit <em>ce qu'on veut obtenir</em>. Puis il y veille, sans jamais s'arrêter.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pour tester, Jade supprime à la main un des 3 Pods <code>commandes</code>. Quelques secondes plus tard, il y en a de nouveau 3. Le nouveau a un autre nom. « Kubernetes m'a désobéi ? »</p>
+<div class="dialog"><p><b>Sofia :</b> Non, il t'a obéi. Tu lui as demandé 3 copies. Supprimer un Pod ne change pas ta demande : il corrige l'écart.</p></div>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Il y a deux façons de piloter un système :</p>
+<ul>
+<li><strong>Impérative</strong> : on donne des ordres, étape par étape. « Lance un conteneur. Lance-en un deuxième. Arrête celui-là. »</li>
+<li><strong>Déclarative</strong> : on décrit l'<strong>état désiré</strong>. « Je veux 3 copies de commandes en version 1.1. » Le système calcule lui-même les actions nécessaires.</li>
+</ul>
+<p>Kubernetes est <strong>déclaratif</strong>. Chaque objet contient :</p>
+<ul>
+<li>un <code>spec</code> : ce que tu <strong>veux</strong> (l'état désiré, écrit par toi) ;</li>
+<li>un <code>status</code> : ce qui <strong>existe vraiment</strong> (l'état observé, écrit par Kubernetes).</li>
+</ul>
+<p>Des <strong>controllers</strong> font tourner en permanence une <strong>boucle de réconciliation</strong> : <strong>observer → comparer → agir</strong>, à l'infini.</p>
+</div>
+
+<div class="box analogy"><span class="box-title">🌡️ L'analogie du thermostat</span>
+<p>Tu règles ton thermostat sur 20 °C (le <code>spec</code>). Il mesure 18 °C (le <code>status</code>). Il allume le chauffage (l'action). Quand on ouvre une fenêtre, il ne te demande rien : il corrige. Tu n'as jamais dit « chauffe pendant 12 minutes ».</p></div>
+
+<h2>🗺️ Le schéma : la boucle de contrôle</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Boucle de réconciliation">
+  <rect class="cp" x="250" y="15" width="180" height="56" rx="28"/><text class="t tb" x="340" y="40">① Observer</text><text class="t ts" x="340" y="58">combien de Pods ? → 2</text>
+  <rect class="pu" x="450" y="150" width="200" height="56" rx="28"/><text class="t tb" x="550" y="175">② Comparer</text><text class="t ts" x="550" y="193">voulu 3 ≠ réel 2</text>
+  <rect class="nd" x="30" y="150" width="200" height="56" rx="28"/><text class="t tb" x="130" y="175">③ Agir</text><text class="t ts" x="130" y="193">créer 1 Pod</text>
+  <path class="ln" d="M430,50 C520,60 560,100 552,146"/>
+  <path class="ln" d="M450,190 C380,240 300,240 234,190"/>
+  <path class="ln" d="M130,150 C130,90 180,50 246,45"/>
+  <text class="t tb" x="340" y="130">spec : replicas = 3</text>
+  <text class="t ts" x="340" y="150">la boucle ne s'arrête jamais</text>
+</svg>
+<figcaption>Observe, compare, agis, recommence. C'est le cœur de toute l'automatisation de Kubernetes.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+# Impératif : des ordres ponctuels
+$ kubectl create deployment commandes --image=registry.cloudpizza.fr/commandes:1.1
+$ kubectl scale deployment commandes --replicas=3
+
+# Déclaratif : on décrit l'état voulu dans un fichier, on l'applique (autant de fois qu'on veut)
+$ kubectl apply -f commandes.yaml
+
+# Démonstration de l'auto-réparation
+$ kubectl delete pod commandes-7d9f8b6c5-abcde
+pod "commandes-7d9f8b6c5-abcde" deleted
+$ kubectl get pods
+NAME                        STATUS    AGE
+commandes-7d9f8b6c5-k2m9x   Running   2d
+commandes-7d9f8b6c5-p8q4w   Running   2d
+commandes-7d9f8b6c5-zz71n   Running   4s    # recréé par le ReplicaSet controller
+</code></pre>
+
+<h2>Pourquoi c'est si puissant</h2>
+<ul>
+<li><strong>Auto-réparation</strong> : un Pod meurt, un node tombe ? L'écart est détecté et corrigé.</li>
+<li><strong>Idempotence</strong> : appliquer 10 fois le même fichier donne le même résultat qu'une seule fois.</li>
+<li><strong>Versionnable</strong> : l'état voulu est un fichier texte. On le range dans Git, on le relit, on revient en arrière. C'est la base du <strong>GitOps</strong>.</li>
+<li><strong>Extensible</strong> : on peut écrire ses propres controllers. C'est le principe des <strong>operators</strong> (page suivante).</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>On n'écrit jamais le <code>status</code></strong> : c'est Kubernetes qui le remplit.</li>
+<li><strong>Supprimer un Pod géré par un Deployment ne le fait pas disparaître</strong> : il est recréé. Pour en avoir moins, on change le nombre de <code>replicas</code> (ou on supprime le Deployment).</li>
+<li>Modifier un objet à la main dans le cluster crée une <strong>dérive</strong> (<em>drift</em>) par rapport au fichier. C'est une source de surprises, que le GitOps corrige.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Kubernetes est <strong>déclaratif</strong> : on décrit l'état désiré, pas les étapes.</li>
+<li><code>spec</code> = l'état désiré (par toi), <code>status</code> = l'état observé (par Kubernetes).</li>
+<li>Les <strong>controllers</strong> réconcilient en boucle : observer → comparer → agir.</li>
+<li>Conséquences : auto-réparation, idempotence, configuration versionnable.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as vu les controllers au travail dans le voyage du <code>kubectl apply</code>. Maintenant, apprenons à lire et écrire cet « état désiré » : l'<strong>anatomie d'un manifeste YAML</strong>. <span class="spiral">🔁 On y revient</span> avec le GitOps (domaine 3), qui pousse cette logique jusqu'au dépôt Git.</p></div>
+</main>
+</body>
+</html>

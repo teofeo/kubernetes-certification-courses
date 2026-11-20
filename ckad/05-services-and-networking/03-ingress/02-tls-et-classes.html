@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TLS, classes et dépannage · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/05-services-and-networking/03-ingress/02-tls-et-classes"></script>
+</head>
+<body>
+<main class="content">
+<h1>TLS, classes et dépannage</h1>
+<p class="lead">Pour le HTTPS, l'Ingress référence un Secret TLS. Pour savoir qui l'applique, il y a les IngressClass. Et quand ça ne marche pas, le code d'erreur HTTP dit presque toujours où chercher.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès refuse le HTTP en clair pour l'application mobile. Malik ajoute le certificat. Nora teste : « 404 page not found ». Puis, après correction : « 503 Service Unavailable ». Malik : « Deux codes, deux causes. On les lit. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : TLS, classes, codes</span>
+<ul>
+<li><code>spec.tls[]</code> : <code>hosts</code> + <code>secretName</code> (un Secret de type <code>kubernetes.io/tls</code>, dans le <strong>même namespace</strong>). Le contrôleur termine le TLS.</li>
+<li><strong>IngressClass</strong> : relie un nom de classe à un contrôleur. L'annotation <code>ingressclass.kubernetes.io/is-default-class: "true"</code> en fait la classe par défaut.</li>
+<li>Diagnostic : <strong>404</strong> du contrôleur = aucune règle ne correspond (hôte, chemin, classe) ; <strong>503</strong> = la règle correspond mais le Service n'a aucun Pod prêt ; <strong>ADDRESS vide</strong> = aucun contrôleur ne prend l'Ingress.</li>
+<li>Les réécritures de chemin et autres options sont des <strong>annotations propres au contrôleur</strong>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Codes d'erreur d'un Ingress">
+  <rect class="rd" x="10" y="20" width="210" height="110" rx="8"/><text class="t tb" x="115" y="44">404</text><text class="t ts" x="115" y="66">aucune règle ne correspond</text><text class="t ts" x="115" y="86">hôte, chemin, pathType,</text><text class="t ts" x="115" y="106">ingressClassName</text>
+  <rect class="pd" x="235" y="20" width="210" height="110" rx="8"/><text class="t tb" x="340" y="44">503</text><text class="t ts" x="340" y="66">règle trouvée,</text><text class="t ts" x="340" y="86">aucun Pod prêt</text><text class="t ts" x="340" y="106">→ checklist du Service</text>
+  <rect class="gr" x="460" y="20" width="210" height="110" rx="8"/><text class="t tb" x="565" y="44">ADDRESS vide</text><text class="t ts" x="565" y="66">aucun contrôleur</text><text class="t ts" x="565" y="86">pour cette classe</text><text class="t ts" x="565" y="106">→ k get ingressclass</text>
+</svg>
+<figcaption>Le contrôleur répond : c'est lui qui donne le code.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k create secret tls fidelite-tls -n fidelite --cert=fidelite.crt --key=fidelite.key
+$ k create ingress fidelite-api -n fidelite --class=traefik \
+    --rule="fidelite.cloudpizza.fr/api*=fidelite:80,tls=fidelite-tls"
+$ k get ingressclass
+NAME      CONTROLLER                      PARAMETERS   AGE
+traefik   traefik.io/ingress-controller   &lt;none&gt;       90d
+$ curl -k https://fidelite.cloudpizza.fr/api/sante --resolve fidelite.cloudpizza.fr:443:203.0.113.10
+</code></pre>
+<pre><code class="yaml">
+spec:
+  ingressClassName: traefik
+  tls:
+  - hosts: ["fidelite.cloudpizza.fr"]
+    secretName: fidelite-tls
+  rules:
+  - host: fidelite.cloudpizza.fr
+    http:
+      paths:
+      - path: /api
+        pathType: Prefix
+        backend: { service: { name: fidelite, port: { number: 80 } } }
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k describe ingress fidelite-api -n fidelite       # règles, backends (avec leurs endpoints), événements
+$ k get ingress -A                                  # CLASS, HOSTS, ADDRESS, PORTS (443 si tls)
+$ k logs -n traefik deploy/traefik --tail=20        # le contrôleur explique souvent ses refus
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>L'Ingress <code>vitrine</code> renvoie 503. Le Secret TLS <code>vitrine-tls</code> existe. Corrige la cause du 503, puis ajoute le TLS pour l'hôte <code>vitrine.cloudpizza.fr</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k describe ingress vitrine -n fidelite | grep -A2 Backends
+  vitrine.cloudpizza.fr   /   vitrine:8080 (&lt;error: endpoints "vitrine" not found&gt;)
+$ k get svc vitrine -n fidelite        # le Service écoute sur 80, pas 8080
+$ k edit ingress vitrine -n fidelite   # port.number: 80, et ajouter le bloc tls
+</code></pre>
+<pre><code class="yaml">
+spec:
+  tls:
+  - hosts: ["vitrine.cloudpizza.fr"]
+    secretName: vitrine-tls
+  rules:
+  - host: vitrine.cloudpizza.fr
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend: { service: { name: vitrine, port: { number: 80 } } }
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Secret TLS dans un autre namespace : le contrôleur sert son certificat par défaut.</li>
+<li>Secret de type Opaque (créé avec <code>generic</code>) : refusé par beaucoup de contrôleurs.</li>
+<li>Copier une annotation de réécriture d'un autre contrôleur (nginx, traefik…) : elle est ignorée.</li>
+<li>Tester sans l'en-tête <code>Host</code> : aucune règle avec host ne correspond.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>tls: [{hosts, secretName}]</code>, Secret TLS dans le même namespace.</li>
+<li>404 = règle ; 503 = Pods ; ADDRESS vide = contrôleur/classe.</li>
+<li><code>describe ingress</code> montre les backends et leurs endpoints.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>🎉 Fin du domaine 5 ! <code>fidelite</code> est joignable, et seulement par qui doit le joindre. Dernier domaine : le surveiller, le maintenir et le déboguer (domaine 3).</p></div>
+</main>
+</body>
+</html>

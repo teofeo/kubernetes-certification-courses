@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les namespaces · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/03-administration/03-namespaces"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les namespaces</h1>
+<p class="lead">Des dossiers dans le cluster. Ils rangent les objets, évitent les conflits de noms et servent de frontière pour les droits et les quotas.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Trois équipes partagent désormais le cluster : l'application (<code>cloudpizza</code>), le <code>monitoring</code> de Jade, et un environnement de <code>recette</code> pour tester. Malik veut un Deployment nommé <code>commandes</code> en recette <em>et</em> en production, dans le même cluster.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>namespace</strong> est une <strong>partition logique</strong> d'un cluster. Il sert à :</p>
+<ul>
+<li><strong>ranger</strong> les objets par équipe, application ou environnement ;</li>
+<li>permettre <strong>le même nom</strong> dans des namespaces différents (un nom est unique <em>dans</em> son namespace) ;</li>
+<li>appliquer des <strong>droits</strong> (RBAC) par namespace ;</li>
+<li>imposer des <strong>quotas</strong> de ressources (<code>ResourceQuota</code>) et des valeurs par défaut (<code>LimitRange</code>).</li>
+</ul>
+</div>
+
+<h2>Les namespaces créés d'office</h2>
+<div class="table-wrap"><table>
+<tr><th>Namespace</th><th>Contenu</th></tr>
+<tr><td><code>default</code></td><td>Là où vont les objets si on ne précise rien.</td></tr>
+<tr><td><code>kube-system</code></td><td>Les composants du système (CoreDNS, kube-proxy, parfois le control plane).</td></tr>
+<tr><td><code>kube-public</code></td><td>Données lisibles par tous, même non authentifiés (rarement utilisé).</td></tr>
+<tr><td><code>kube-node-lease</code></td><td>Les « battements de cœur » (<em>Lease</em>) des nodes, pour détecter rapidement un node mort.</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: recette
+---
+apiVersion: v1
+kind: ResourceQuota                  # un plafond pour tout le namespace
+metadata:
+  name: quota-recette
+  namespace: recette
+spec:
+  hard:
+    requests.cpu: "4"                # au total, pas plus de 4 CPU demandés
+    requests.memory: 8Gi
+    pods: "20"                       # pas plus de 20 Pods
+</code></pre>
+<pre><code class="sh">
+$ kubectl get deploy -n recette            # -n : choisir le namespace
+$ kubectl get deploy -n cloudpizza         # même nom « commandes », objets différents
+$ kubectl get pods -A                      # tous les namespaces
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Namespaces dans un cluster">
+  <path class="zone" d="M10,10 H670 V200 H10 Z"/><text class="tb" x="22" y="32">Cluster</text>
+  <rect class="pd" x="30" y="50" width="195" height="135" rx="10"/><text class="t tb to" x="127" y="74">ns : cloudpizza</text>
+  <text class="t ts" x="127" y="100">deploy/commandes</text><text class="t ts" x="127" y="118">deploy/front</text><text class="t ts" x="127" y="136">secret/paiement</text>
+  <rect class="nd" x="243" y="50" width="195" height="135" rx="10"/><text class="t tb tg" x="340" y="74">ns : recette</text>
+  <text class="t ts" x="340" y="100">deploy/commandes</text><text class="t ts" x="340" y="118">deploy/front</text><text class="t ts" x="340" y="136">quota : 4 CPU</text>
+  <rect class="pu" x="456" y="50" width="195" height="135" rx="10"/><text class="t tb tp" x="553" y="74">ns : monitoring</text>
+  <text class="t ts" x="553" y="100">deploy/prometheus</text><text class="t ts" x="553" y="118">deploy/grafana</text>
+  <text class="t ts" x="340" y="168">même nom, namespaces différents ✓</text>
+</svg>
+<figcaption>Les namespaces rangent les objets. Ce ne sont pas des murs réseau.</figcaption>
+</figure>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un namespace n'isole pas le réseau</strong> par défaut : un Pod de <code>recette</code> peut joindre un Pod de <code>cloudpizza</code>. Pour bloquer, il faut des <strong>NetworkPolicies</strong>.</li>
+<li><strong>Tout n'est pas dans un namespace</strong> : <code>Node</code>, <code>PersistentVolume</code>, <code>Namespace</code>, <code>StorageClass</code>, <code>ClusterRole</code> sont des objets de niveau cluster. Pour les lister : <code>kubectl api-resources --namespaced=false</code>.</li>
+<li>Supprimer un namespace <strong>supprime tout ce qu'il contient</strong>.</li>
+<li>Rien à voir avec les namespaces Linux vus en 1.4 !</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Namespace = <strong>partition logique</strong> : rangement, unicité des noms, RBAC, quotas.</li>
+<li>Par défaut : <code>default</code>, <code>kube-system</code>, <code>kube-public</code>, <code>kube-node-lease</code>.</li>
+<li><code>ResourceQuota</code> plafonne un namespace, <code>LimitRange</code> donne des valeurs par défaut aux conteneurs.</li>
+<li>Pas d'isolation réseau sans NetworkPolicy. Certains objets sont hors namespace.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les namespaces rangent par grands dossiers. Pour retrouver et sélectionner des objets à l'intérieur, il faut des étiquettes : les <strong>labels</strong>. <span class="spiral">🔁 On y revient</span> avec le DNS (<code>commandes.recette.svc.cluster.local</code>), RBAC et les NetworkPolicies dans le domaine 2.</p></div>
+</main>
+</body>
+</html>

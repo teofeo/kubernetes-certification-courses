@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job et CronJob en détail · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/02-workload-resources/04-job-et-cronjob"></script>
+</head>
+<body>
+<main class="content">
+<h1>Job et CronJob en détail</h1>
+<p class="lead">Un Job fait un travail jusqu'au bout, avec ses règles de réessai, de parallélisme et de délai. Un CronJob crée des Jobs selon un horaire. Les options sont nombreuses, et l'examen les adore.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Chaque nuit à 3 h, les points de plus d'un an doivent expirer. Le premier CronJob de Nora a tourné deux fois en même temps (le précédent n'était pas fini), et 300 Jobs terminés traînent dans le namespace. Malik : « Il manque trois lignes : <code>concurrencyPolicy</code>, l'historique et un délai maximal. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les réglages qui comptent</span>
+<ul>
+<li><strong>Job</strong> : <code>completions</code> (combien de réussites), <code>parallelism</code> (combien en même temps), <code>backoffLimit</code> (nouveaux essais, 6 par défaut), <code>activeDeadlineSeconds</code> (durée maximale totale), <code>ttlSecondsAfterFinished</code> (nettoyage). Le Pod doit avoir <code>restartPolicy: Never</code> ou <code>OnFailure</code>.</li>
+<li><strong>CronJob</strong> : <code>schedule</code> (format cron), <code>timeZone</code>, <code>concurrencyPolicy</code> (<code>Allow</code>, <code>Forbid</code>, <code>Replace</code>), <code>successfulJobsHistoryLimit</code> (3) et <code>failedJobsHistoryLimit</code> (1), <code>startingDeadlineSeconds</code>, <code>suspend</code>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="CronJob, Job, Pods">
+  <rect class="pu" x="10" y="55" width="140" height="50" rx="8"/><text class="t tb" x="80" y="77">CronJob</text><text class="t ts tm" x="80" y="94">0 3 * * *</text>
+  <rect class="cp" x="200" y="20" width="140" height="40" rx="8"/><text class="t ts" x="270" y="45">Job (lundi 3 h)</text>
+  <rect class="cp" x="200" y="100" width="140" height="40" rx="8"/><text class="t ts" x="270" y="125">Job (mardi 3 h)</text>
+  <rect class="rd" x="390" y="10" width="120" height="30" rx="6"/><text class="t ts" x="450" y="30">Pod essai 1 ✘</text>
+  <rect class="nd" x="390" y="45" width="120" height="30" rx="6"/><text class="t ts" x="450" y="65">Pod essai 2 ✔</text>
+  <rect class="nd" x="390" y="105" width="120" height="30" rx="6"/><text class="t ts" x="450" y="125">Pod ✔</text>
+  <text class="ts" x="530" y="35">backoffLimit</text><text class="ts" x="530" y="52">limite les essais</text>
+  <text class="ts" x="530" y="120">historyLimit</text><text class="ts" x="530" y="137">garde les N derniers</text>
+  <path class="ln" d="M150,70 L197,42"/><path class="ln" d="M150,90 L197,118"/><path class="ln" d="M340,35 L387,25"/><path class="ln" d="M340,45 L387,58"/><path class="ln" d="M340,120 H387"/>
+</svg>
+<figcaption>CronJob → Jobs → Pods : chaque niveau a ses propres réglages.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: expiration-points
+  namespace: fidelite
+spec:
+  schedule: "0 3 * * *"
+  timeZone: "Europe/Paris"
+  concurrencyPolicy: Forbid            # pas de nouveau Job si le précédent tourne encore
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 1
+  startingDeadlineSeconds: 600         # rattrapage possible jusqu'à 10 min après l'heure prévue
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800      # 30 min maximum, essais compris
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: expirer
+            image: registry.cloudpizza.fr/fidelite:1.1
+            command: ["python", "-m", "fidelite.expirer"]
+</code></pre>
+<p>Un Job de traitement par lots : <code>completions: 10</code> et <code>parallelism: 3</code> = 10 réussites au total, 3 Pods à la fois.</p>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k create cronjob expiration-points --image=registry.cloudpizza.fr/fidelite:1.1 \
+    --schedule="0 3 * * *" -n fidelite $do -- python -m fidelite.expirer &gt; cj.yaml
+$ k create job test-expiration --from=cronjob/expiration-points -n fidelite   # le lancer tout de suite
+$ k get jobs,pods -n fidelite -w
+$ k logs job/test-expiration -n fidelite
+$ k patch cronjob expiration-points -n fidelite -p '{"spec":{"suspend":true}}'   # mettre en pause
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée le Job <code>recalcul</code> (image <code>busybox:1.36</code>, commande <code>sh -c "echo recalcul ok"</code>) qui doit réussir <strong>5 fois</strong>, avec <strong>2 Pods en parallèle</strong>, au plus <strong>3 nouveaux essais</strong>, et qui est supprimé 60 secondes après la fin.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create job recalcul --image=busybox:1.36 -n fidelite $do -- sh -c "echo recalcul ok" &gt; job.yaml
+</code></pre>
+<pre><code class="yaml">
+spec:
+  completions: 5
+  parallelism: 2
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 60
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+      - name: recalcul
+        image: busybox:1.36
+        command: ["sh", "-c", "echo recalcul ok"]
+</code></pre>
+<pre><code class="sh">
+$ k apply -f job.yaml && k get job recalcul -n fidelite -w    # COMPLETIONS 5/5
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>restartPolicy: Always</code> dans un Job : refusé.</li>
+<li>Confondre <code>activeDeadlineSeconds</code> (durée totale du Job) et <code>backoffLimit</code> (nombre d'essais).</li>
+<li>Les champs du Job vont dans <code>jobTemplate.spec</code>, ceux du Pod dans <code>jobTemplate.spec.template.spec</code> : trois niveaux de <code>spec</code>.</li>
+<li><code>concurrencyPolicy: Replace</code> tue le Job en cours pour lancer le nouveau.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Job : completions, parallelism, backoffLimit, activeDeadlineSeconds, ttlSecondsAfterFinished.</li>
+<li>CronJob : schedule, timeZone, concurrencyPolicy, historyLimits, suspend.</li>
+<li><code>kubectl create job --from=cronjob/…</code> pour tester tout de suite.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le format cron et le cycle de vie des Jobs viennent de la <span class="spiral">🔁 KCNA</span>. Sous-domaine suivant : mettre plusieurs conteneurs dans un même Pod, en commençant par les init containers.</p></div>
+</main>
+</body>
+</html>

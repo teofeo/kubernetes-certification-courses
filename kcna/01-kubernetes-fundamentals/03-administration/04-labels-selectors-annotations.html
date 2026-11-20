@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Labels, selectors et annotations · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/03-administration/04-labels-selectors-annotations"></script>
+</head>
+<body>
+<main class="content">
+<h1>Labels, selectors et annotations</h1>
+<p class="lead">Les labels sont la colle de Kubernetes. Les objets ne se connaissent pas par leur nom : ils se trouvent par leurs étiquettes.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik se demande : « Comment un Deployment sait-il quels Pods lui appartiennent ? Et comment un Service sait-il vers quels Pods envoyer le trafic ? Il n'y a aucun nom de Pod dans leurs YAML ! »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>Un <strong>label</strong> est une paire <strong>clé/valeur</strong> attachée à un objet, qui sert à l'<strong>identifier et le sélectionner</strong> : <code>app: commandes</code>, <code>env: prod</code>, <code>tier: backend</code>.</li>
+<li>Un <strong>selector</strong> est une requête sur les labels : « tous les objets qui ont <code>app=commandes</code> ».</li>
+<li>Une <strong>annotation</strong> est aussi une paire clé/valeur, mais <strong>non utilisée pour sélectionner</strong>. Elle porte des informations destinées aux outils ou aux humains : auteur, lien vers la doc, configuration d'un outil.</li>
+</ul>
+</div>
+
+<div class="box analogy"><span class="box-title">🏷️ L'analogie</span>
+<p>À la pizzeria, les boîtes portent des étiquettes : « végétarienne », « grande », « table 12 ». Le livreur ne cherche pas la boîte n° 4 817 : il prend <em>toutes les boîtes « table 12 »</em>. C'est un selector. Le petit mot « bon anniversaire Léa ! » écrit au feutre, lui, ne sert pas à trier : c'est une annotation.</p></div>
+
+<h2>🗺️ Le schéma : tout passe par les labels</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Deployment et Service sélectionnent les Pods par labels">
+  <rect class="cp" x="20" y="20" width="220" height="56" rx="10"/><text class="t tb" x="130" y="44">Deployment commandes</text><text class="t ts tm" x="130" y="63">selector: app=commandes</text>
+  <rect class="nd" x="440" y="20" width="220" height="56" rx="10"/><text class="t tb" x="550" y="44">Service commandes</text><text class="t ts tm" x="550" y="63">selector: app=commandes</text>
+  <rect class="pd" x="40" y="140" width="140" height="56" rx="8"/><text class="t ts" x="110" y="163">Pod</text><text class="t ts tm" x="110" y="182">app=commandes</text>
+  <rect class="pd" x="270" y="140" width="140" height="56" rx="8"/><text class="t ts" x="340" y="163">Pod</text><text class="t ts tm" x="340" y="182">app=commandes</text>
+  <rect class="gr" x="500" y="140" width="140" height="56" rx="8"/><text class="t ts" x="570" y="163">Pod</text><text class="t ts tm" x="570" y="182">app=front</text>
+  <path class="ln" d="M110,76 V136"/><path class="ln" d="M160,76 L320,136"/>
+  <path class="lnd" d="M520,76 L140,136"/><path class="lnd" d="M550,76 L360,136"/>
+  <text class="t ts" x="570" y="125">ignoré ✗</text>
+</svg>
+<figcaption>Le Deployment et le Service ne citent aucun Pod par son nom : ils sélectionnent par label.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+metadata:
+  name: commandes-7d9f8b6c5-abcde
+  labels:                                   # pour identifier et sélectionner
+    app.kubernetes.io/name: commandes       # labels « recommandés » par Kubernetes
+    app.kubernetes.io/version: "1.2"
+    app.kubernetes.io/part-of: cloudpizza
+    env: prod
+  annotations:                              # pour informer, jamais pour sélectionner
+    cloudpizza.fr/equipe: "back - malik@cloudpizza.fr"
+    prometheus.io/scrape: "true"            # lue par un outil de monitoring
+</code></pre>
+<pre><code class="sh">
+$ kubectl get pods -l app=commandes                 # sélection par égalité
+$ kubectl get pods -l 'env in (prod, recette)'      # sélection par ensemble
+$ kubectl get pods -l 'app=commandes,env!=prod'     # plusieurs conditions (ET)
+$ kubectl get pods --show-labels                    # afficher les labels
+$ kubectl label pod commandes-abcde canary=true     # ajouter un label
+</code></pre>
+
+<h2>Deux types de selectors</h2>
+<ul>
+<li><strong>Égalité</strong> : <code>=</code>, <code>==</code>, <code>!=</code>. Exemple : <code>app=commandes</code>.</li>
+<li><strong>Ensemble</strong> : <code>in</code>, <code>notin</code>, <code>exists</code>. Exemple : <code>env in (prod, recette)</code>. Dans un YAML, cela s'écrit avec <code>matchExpressions</code>.</li>
+</ul>
+<p>Qui utilise les selectors ? Les <strong>Deployments, ReplicaSets, StatefulSets, DaemonSets, Jobs</strong> (pour leurs Pods), les <strong>Services</strong> (pour leurs endpoints), les <strong>NetworkPolicies</strong>, le <strong>nodeSelector</strong> (pour choisir des nodes)…</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Annotations ≠ labels</strong> : on ne peut <strong>pas sélectionner</strong> d'objets par annotation.</li>
+<li>Si l'on retire à la main le label d'un Pod géré par un ReplicaSet, celui-ci ne le reconnaît plus… et <strong>en crée un nouveau</strong>. Le Pod « orphelin » reste là. C'est une technique de debug !</li>
+<li>Une faute de frappe dans un label et un Service n'a <strong>aucun endpoint</strong> : panne classique.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Labels</strong> : clé/valeur pour <strong>identifier et sélectionner</strong>.</li>
+<li><strong>Selectors</strong> : égalité (<code>=</code>, <code>!=</code>) ou ensemble (<code>in</code>, <code>notin</code>, <code>exists</code>).</li>
+<li><strong>Annotations</strong> : métadonnées informatives pour les outils et les humains, non sélectionnables.</li>
+<li>Labels recommandés : <code>app.kubernetes.io/name</code>, <code>/version</code>, <code>/part-of</code>…</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as vu le <code>selector</code> du Deployment <span class="spiral">🔁 Core Concepts</span>. Tu reverras les labels partout : Services <span class="spiral">🔁 Networking</span>, nodeSelector <span class="spiral">🔁 Scheduling</span>, NetworkPolicy <span class="spiral">🔁 Security</span>. Dernière page de l'administration : les <strong>versions</strong> de Kubernetes et la vie d'un cluster.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenTelemetry · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/02-observability/03-opentelemetry"></script>
+</head>
+<body>
+<main class="content">
+<h1>OpenTelemetry</h1>
+<p class="lead">Instrumenter son code une seule fois, avec un standard ouvert, puis envoyer traces, métriques et logs vers l'outil de son choix. Et suivre une requête de service en service.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La commande lente de Bruno traverse <code>front</code> → <code>commandes</code> → <code>paiement</code> → la banque. Chaque service a ses logs, mais rien ne relie les lignes entre elles. Et Malik refuse d'instrumenter son code avec la bibliothèque propriétaire d'un fournisseur : « Si on change d'outil, je recommence tout ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p><strong>OpenTelemetry</strong> (souvent abrégé <strong>OTel</strong>, projet de la CNCF) est un <strong>standard ouvert et neutre</strong> pour produire et transporter la télémétrie. Il est né de la fusion de deux projets, OpenTracing et OpenCensus. Il fournit :</p>
+<ul>
+<li>des <strong>API et SDK</strong> pour de nombreux langages, avec de l'<strong>instrumentation automatique</strong> pour les bibliothèques courantes (HTTP, bases de données…) ;</li>
+<li>un protocole commun, <strong>OTLP</strong> ;</li>
+<li>le <strong>Collector</strong> : un service qui <strong>reçoit</strong>, <strong>transforme</strong> (filtre, enrichit) et <strong>exporte</strong> la télémétrie vers un ou plusieurs outils (Jaeger, Prometheus, Loki, solutions commerciales…).</li>
+</ul>
+<p>OpenTelemetry <strong>ne stocke rien</strong> et n'affiche rien : il produit et achemine. On choisit librement le stockage et la visualisation.</p>
+</div>
+
+<h2>Comment fonctionne une trace distribuée</h2>
+<ul>
+<li>Une <strong>trace</strong> représente une requête de bout en bout. Elle a un identifiant unique, le <code>trace_id</code>.</li>
+<li>Chaque étape (un appel HTTP, une requête SQL) est un <strong>span</strong>, avec un début, une durée et des attributs.</li>
+<li>Quand un service en appelle un autre, il transmet le contexte de la trace dans un <strong>en-tête HTTP</strong> (le standard W3C <code>traceparent</code>). C'est la <strong>propagation du contexte</strong>.</li>
+</ul>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 260" role="img" aria-label="Instrumentation OpenTelemetry et Collector">
+  <rect class="pd" x="15" y="20" width="120" height="46" rx="8"/><text class="t ts tb" x="75" y="40">front</text><text class="t ts" x="75" y="56">SDK OTel</text>
+  <rect class="pd" x="160" y="20" width="120" height="46" rx="8"/><text class="t ts tb" x="220" y="40">commandes</text><text class="t ts" x="220" y="56">SDK OTel</text>
+  <rect class="pd" x="305" y="20" width="120" height="46" rx="8"/><text class="t ts tb" x="365" y="40">paiement</text><text class="t ts" x="365" y="56">SDK OTel</text>
+  <path class="ln" d="M135,43 H156"/><path class="ln" d="M280,43 H301"/>
+  <text class="t ts tm" x="220" y="90">en-tête traceparent →</text>
+  <rect class="cp" x="150" y="120" width="220" height="60" rx="12"/><text class="t tb" x="260" y="146">OTel Collector</text><text class="t ts" x="260" y="164">reçoit · transforme · exporte</text>
+  <path class="ln" d="M75,66 L190,116"/><path class="ln" d="M220,66 L250,116"/><path class="ln" d="M365,66 L320,116"/>
+  <text class="t ts" x="100" y="110">OTLP</text>
+  <rect class="nd" x="440" y="100" width="225" height="36" rx="8"/><text class="t ts" x="552" y="123">traces → Jaeger</text>
+  <rect class="nd" x="440" y="145" width="225" height="36" rx="8"/><text class="t ts" x="552" y="168">métriques → Prometheus</text>
+  <rect class="nd" x="440" y="190" width="225" height="36" rx="8"/><text class="t ts" x="552" y="213">logs → Loki / autre outil</text>
+  <path class="ln" d="M370,140 L436,118"/><path class="ln" d="M370,150 H436"/><path class="ln" d="M370,160 L436,205"/>
+  <text class="t ts" x="260" y="225">changer d'outil = changer la config du Collector, pas le code</text>
+</svg>
+<figcaption>On instrumente une fois. Le Collector décide où partent les données.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : la trace de la commande lente</h2>
+<pre><code class="txt">
+Trace 4bf92f3577b34da6                                 total : 12,1 s
+├─ front        POST /panier/valider                    12,1 s
+│  └─ commandes POST /api/v1/commandes                  11,8 s
+│     ├─ postgres  INSERT commandes                      0,02 s
+│     └─ paiement  POST /autoriser                      11,2 s
+│        └─ HTTP   api.banque.example/v2/autorisations  11,1 s   🎯 la banque répond lentement
+</code></pre>
+<p>En une image, Bruno a sa réponse : ce n'est ni le front, ni la base, c'est l'appel à la banque. Malik ajoute un <strong>délai d'expiration</strong> et un message clair au client.</p>
+<p>Pour stocker et visualiser les traces, on utilise un backend comme <strong>Jaeger</strong> (projet gradué de la CNCF) ou Grafana Tempo.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>OpenTelemetry n'est pas un backend</strong> : il ne stocke ni n'affiche les données. Jaeger, Prometheus ou d'autres s'en chargent.</li>
+<li><strong>OpenTelemetry couvre les trois signaux</strong> (traces, métriques, logs), pas seulement les traces.</li>
+<li>Sans <strong>propagation du contexte</strong> entre services, on obtient des morceaux de traces isolés.</li>
+<li>Tracer 100 % des requêtes coûte cher : on fait souvent de l'<strong>échantillonnage</strong> (<em>sampling</em>).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>OpenTelemetry</strong> : standard ouvert, neutre, pour <strong>traces, métriques et logs</strong> (API, SDK, OTLP, Collector).</li>
+<li>Trace = une requête de bout en bout. Span = une étape. Contexte propagé par en-têtes (<code>traceparent</code>).</li>
+<li>Le <strong>Collector</strong> reçoit, transforme et exporte vers n'importe quel backend.</li>
+<li><strong>Jaeger</strong> : backend de traces gradué à la CNCF.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est un exemple parfait de <span class="spiral">🔁 standard ouvert</span>. Un service mesh peut aussi produire des traces sans modifier le code <span class="spiral">🔁 Service mesh</span>. On sait maintenant tout mesurer. Mais que veut dire « ça va bien » ? Et combien tout cela coûte-t-il ? Dernière page : <strong>SLI, SLO et coûts</strong>.</p></div>
+</main>
+</body>
+</html>

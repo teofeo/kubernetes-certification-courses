@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'accès aux données sensibles · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/06-access-to-sensitive-data/01-donnees-sensibles"></script>
+</head>
+<body>
+<main class="content">
+<h1>L'accès aux données sensibles</h1>
+<p class="lead">Le but final est souvent de <strong>voler</strong> : mots de passe, clés, données clients. Dans un cluster, les données sensibles sont à plus d'endroits qu'on ne le croit.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Après l'incident, Inès cherche tous les endroits où le mot de passe PostgreSQL apparaissait. Elle en trouve sept : le Secret, une variable d'environnement, un ConfigMap de test oublié, les logs de démarrage de <code>commandes</code>, une sauvegarde d'etcd, une image Docker de 2023… et un fichier <code>values.yaml</code> dans Git.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : cartographier où vivent les secrets et les données</span>
+<div class="table-wrap"><table>
+<tr><th>Où</th><th>Comment ça fuit</th><th>Protection</th></tr>
+<tr><td>Secrets (API)</td><td>RBAC trop large (<code>get/list secrets</code>), <code>create pods</code></td><td>RBAC minimal, gestionnaire externe</td></tr>
+<tr><td>etcd et ses sauvegardes</td><td>Accès direct, sauvegarde en clair</td><td>mTLS, chiffrement au repos (KMS), sauvegardes chiffrées</td></tr>
+<tr><td>Variables d'environnement</td><td><code>kubectl describe</code> (valeurs littérales), <code>/proc/&lt;pid&gt;/environ</code>, rapports d'erreur</td><td>Préférer les fichiers montés</td></tr>
+<tr><td>ConfigMaps</td><td>Mot de passe mis là « temporairement », lisibles par le rôle <code>view</code></td><td>Jamais de secret dans un ConfigMap</td></tr>
+<tr><td>Logs</td><td>Application qui affiche sa configuration au démarrage</td><td>Masquer les secrets dans les logs</td></tr>
+<tr><td>Images</td><td>Secret copié pendant le build</td><td>Pas de secret dans l'image, scan de secrets</td></tr>
+<tr><td>Git, CI</td><td>values.yaml, variables de pipeline exposées</td><td>Sealed Secrets/SOPS, détection de secrets</td></tr>
+<tr><td>Volumes</td><td>hostPath, PV non nettoyé, snapshot en clair</td><td>Volumes chiffrés, RBAC sur PVC/PV</td></tr>
+<tr><td>Node</td><td>Root sur le node → Secrets montés en tmpfs des Pods du node</td><td>Empêcher l'évasion, nodes dédiés</td></tr>
+<tr><td>Cloud</td><td>Métadonnées → identifiants IAM</td><td>Blocage des métadonnées, IAM par workload</td></tr>
+</table></div>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Endroits où un même secret peut se retrouver">
+  <rect class="rd" x="260" y="75" width="160" height="50" rx="10"/><text class="t tb" x="340" y="98">mot de passe</text><text class="t ts" x="340" y="114">postgres</text>
+  <rect class="b" x="10" y="10" width="140" height="36" rx="8"/><text class="t ts" x="80" y="33">Secret</text>
+  <rect class="b" x="10" y="82" width="140" height="36" rx="8"/><text class="t ts" x="80" y="105">variable d'env.</text>
+  <rect class="b" x="10" y="154" width="140" height="36" rx="8"/><text class="t ts" x="80" y="177">ConfigMap oublié</text>
+  <rect class="b" x="530" y="10" width="140" height="36" rx="8"/><text class="t ts" x="600" y="33">logs</text>
+  <rect class="b" x="530" y="82" width="140" height="36" rx="8"/><text class="t ts" x="600" y="105">sauvegarde etcd</text>
+  <rect class="b" x="530" y="154" width="140" height="36" rx="8"/><text class="t ts" x="600" y="177">image, Git</text>
+  <path class="ln2" d="M260,90 L150,28"/><path class="ln2" d="M260,100 H150"/><path class="ln2" d="M260,110 L150,172"/>
+  <path class="ln2" d="M420,90 L530,28"/><path class="ln2" d="M420,100 H530"/><path class="ln2" d="M420,110 L530,172"/>
+</svg>
+<figcaption>Un secret est aussi bien protégé que sa copie la moins protégée.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : où chercher</h2>
+<pre><code class="sh">
+$ kubectl get configmaps -A -o yaml | grep -i -E "password|secret|token" | head   # secrets égarés
+$ kubectl get pods -A -o json | jq -r '.items[].spec.containers[].env[]? | select(.value != null) | .name' | grep -i pass
+$ kubectl auth can-i list secrets --all-namespaces --as system:serviceaccount:cloudpizza:livraison
+no                                    # ✅ après correction
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le ClusterRole <code>view</code> n'expose pas les Secrets… mais il expose les <strong>ConfigMaps</strong> et les <strong>variables d'environnement littérales</strong> des Pods.</li>
+<li>Le chiffrement au repos protège etcd, <strong>pas</strong> les autres copies (logs, Git, images).</li>
+<li>Après une fuite : <strong>rotation</strong> obligatoire, pas seulement suppression.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Les secrets se dupliquent : Secret, env, ConfigMap, logs, etcd, sauvegardes, images, Git, volumes, node, cloud.</li>
+<li>Protéger chaque copie, ou mieux, éviter les copies (gestionnaire externe, fichiers montés).</li>
+<li>Fuite = rotation.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Secrets</span> (3.5), <span class="spiral">🔁 etcd</span> (2.8), <span class="spiral">🔁 stockage</span> (2.11). Dernière étape possible : <strong>casser</strong> le service.</p></div>
+</main>
+</body>
+</html>

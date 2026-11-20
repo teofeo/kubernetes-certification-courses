@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taints et tolerations · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/04-scheduling/04-taints-tolerations"></script>
+</head>
+<body>
+<main class="content">
+<h1>Taints et tolerations</h1>
+<p class="lead">Un taint, c'est un panneau « accès réservé » sur un node. Une toleration, c'est le badge qui autorise un Pod à passer quand même.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza achète un node avec une <strong>carte graphique (GPU)</strong> pour un nouveau service de reconnaissance de photos de pizzas. C'est un node cher. Jade ne veut pas que <code>front</code> ou <code>commandes</code> viennent l'occuper : il doit être <strong>réservé</strong> aux Pods qui ont besoin du GPU.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>Un <strong>taint</strong> (une « souillure ») se pose sur un <strong>node</strong>. Il <strong>repousse</strong> tous les Pods qui ne le tolèrent pas.</li>
+<li>Une <strong>toleration</strong> se pose sur un <strong>Pod</strong>. Elle l'<strong>autorise</strong> à aller sur un node qui porte le taint correspondant.</li>
+</ul>
+<p>Attention : une toleration <strong>autorise</strong>, elle n'<strong>attire</strong> pas. Pour forcer un Pod vers le node GPU, il faut <em>en plus</em> un nodeSelector ou une node affinity.</p>
+</div>
+
+<h2>Les trois effets d'un taint</h2>
+<div class="table-wrap"><table>
+<tr><th>Effet</th><th>Nouveaux Pods sans toleration</th><th>Pods déjà présents</th></tr>
+<tr><td><code>NoSchedule</code></td><td>Refusés</td><td>Restent</td></tr>
+<tr><td><code>PreferNoSchedule</code></td><td>Évités si possible (préférence)</td><td>Restent</td></tr>
+<tr><td><code>NoExecute</code></td><td>Refusés</td><td><strong>Expulsés</strong> (sauf s'ils tolèrent)</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl taint nodes gpu1 materiel=gpu:NoSchedule     # format : clé=valeur:effet
+$ kubectl label nodes gpu1 materiel=gpu                 # un label pour pouvoir l'attirer
+</code></pre>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reconnaissance-photos
+spec:
+  tolerations:                    # « j'ai le droit d'aller sur un node marqué materiel=gpu »
+  - key: materiel
+    operator: Equal
+    value: gpu
+    effect: NoSchedule
+  nodeSelector:                   # « et je VEUX y aller » (sinon je pourrais finir ailleurs)
+    materiel: gpu
+  containers:
+  - name: modele
+    image: registry.cloudpizza.fr/vision:0.3
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Taint repoussant les Pods sans toleration">
+  <rect class="pu" x="420" y="40" width="240" height="140" rx="12"/><text class="t tb tp" x="540" y="66">node gpu1</text>
+  <text class="t ts tm" x="540" y="88">taint materiel=gpu:NoSchedule</text>
+  <rect class="nd" x="455" y="110" width="170" height="44" rx="8"/><text class="t ts" x="540" y="130">reconnaissance-photos</text><text class="t ts" x="540" y="146">✓ toleration</text>
+  <rect class="pd" x="30" y="40" width="160" height="50" rx="8"/><text class="t ts" x="110" y="62">Pod front</text><text class="t ts" x="110" y="78">pas de toleration</text>
+  <path class="lnr" d="M190,65 L410,65"/><text class="t ts tr" x="300" y="55">refusé ✗</text>
+  <rect class="nd" x="30" y="120" width="160" height="50" rx="8"/><text class="t ts" x="110" y="142">Pod vision</text><text class="t ts" x="110" y="158">toleration + nodeSelector</text>
+  <path class="lng" d="M190,145 L450,135"/><text class="t ts tg" x="300" y="128">accepté ✓</text>
+</svg>
+<figcaption>Le taint protège le node. La toleration ouvre la porte. Le nodeSelector fait entrer.</figcaption>
+</figure>
+
+<h2>Des taints que tu croises déjà</h2>
+<ul>
+<li>Les nodes du control plane portent souvent <code>node-role.kubernetes.io/control-plane:NoSchedule</code> : les Pods applicatifs n'y vont pas.</li>
+<li>Un node en difficulté reçoit automatiquement des taints : <code>node.kubernetes.io/not-ready</code>, <code>unreachable</code>, <code>memory-pressure</code>, <code>disk-pressure</code>… Avec l'effet <code>NoExecute</code>, ses Pods sont expulsés après un délai.</li>
+<li><code>kubectl cordon</code> pose le taint <code>node.kubernetes.io/unschedulable:NoSchedule</code>.</li>
+<li>Les Pods des <strong>DaemonSets</strong> tolèrent la plupart de ces taints : c'est pour ça qu'ils tournent même sur le control plane ou sur un node <em>cordonné</em>.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Taint → node. Toleration → Pod.</strong> Jamais l'inverse.</li>
+<li><strong>Une toleration n'attire pas</strong> : elle permet seulement. Pour dédier un node, on combine taint + toleration + affinité.</li>
+<li><strong><code>NoSchedule</code> n'expulse pas</strong> les Pods déjà présents. Seul <code>NoExecute</code> le fait.</li>
+<li>Affinité = le Pod choisit des nodes (attraction). Taint = le node repousse des Pods (répulsion).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Taint</strong> (sur le node) repousse. <strong>Toleration</strong> (sur le Pod) autorise.</li>
+<li>Effets : <code>NoSchedule</code>, <code>PreferNoSchedule</code>, <code>NoExecute</code> (expulse aussi les Pods présents).</li>
+<li>Pour réserver un node : taint + toleration + nodeSelector ou affinity.</li>
+<li>Le control plane et les nodes en difficulté utilisent des taints automatiquement.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as vu le taint du control plane dans l'event <code>FailedScheduling</code> de la première page du sous-domaine. Le scheduler sait maintenant placer finement chaque Pod. Dernière question : et si, un soir de match, il n'y a <strong>plus assez de place nulle part</strong> ? Place à l'<strong>autoscaling</strong>.</p></div>
+</main>
+</body>
+</html>

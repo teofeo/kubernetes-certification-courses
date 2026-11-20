@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>L'escalade de privilèges · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/03-privilege-escalation/01-escalade-de-privileges"></script>
+</head>
+<body>
+<main class="content">
+<h1>L'escalade de privilèges</h1>
+<p class="lead">Une fois dans un conteneur, l'attaquant veut plus : devenir root, sortir sur le node, obtenir des droits plus larges dans l'API. Deux terrains : le <strong>node</strong> (évasion de conteneur) et l'<strong>API Kubernetes</strong> (escalade RBAC).</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Étape ④ : avec le jeton volé, l'attaquant avait le droit <code>create pods</code>. Il a créé un Pod <code>privileged</code> avec <code>hostPath: /</code>, puis <code>chroot /host</code> : root sur le node <code>w2</code>. De là, il a lu le kubeconfig du kubelet et les Secrets des autres Pods du node.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux échelles à retirer</span>
+<p><strong>Vers le node (évasion)</strong> :</p>
+<ul>
+<li>Conteneur <code>privileged</code>, <code>hostPID</code> + <code>nsenter</code>, <code>hostPath</code> sur <code>/</code> ou sur le socket du runtime, capabilities comme <code>SYS_ADMIN</code>.</li>
+<li>Faille du noyau ou du runtime (d'autant plus exploitable en root).</li>
+<li>Binaires setuid si <code>allowPrivilegeEscalation</code> n'est pas désactivé.</li>
+</ul>
+<p><strong>Dans l'API (escalade RBAC)</strong> :</p>
+<ul>
+<li><code>create pods</code> → monter n'importe quel ServiceAccount ou Secret du namespace ; créer un Pod privilégié.</li>
+<li><code>escalate</code>, <code>bind</code>, <code>impersonate</code> ; <code>create</code> sur des (Cluster)RoleBindings.</li>
+<li>Lecture de Secrets contenant des jetons plus puissants.</li>
+<li>Node compromis → identité du kubelet, Secrets des Pods du node.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Échelles d'escalade de privilèges vers le node et dans l'API">
+  <rect class="pd" x="250" y="10" width="180" height="50" rx="10"/><text class="t tb" x="340" y="32">conteneur compromis</text><text class="t ts" x="340" y="48">jeton SA livraison</text>
+  <rect class="rd" x="10" y="100" width="280" height="110" rx="12"/><text class="t tb" x="150" y="124">vers le node</text>
+  <text class="t ts" x="150" y="146">privileged · hostPID + nsenter</text><text class="t ts" x="150" y="164">hostPath / · socket runtime</text><text class="t ts" x="150" y="182">SYS_ADMIN · faille noyau</text><text class="t ts tg" x="150" y="202">⛔ PSS restricted, sandbox</text>
+  <rect class="rd" x="390" y="100" width="280" height="110" rx="12"/><text class="t tb" x="530" y="124">dans l'API</text>
+  <text class="t ts" x="530" y="146">create pods → autre SA, Secrets</text><text class="t ts" x="530" y="164">escalate · bind · impersonate</text><text class="t ts" x="530" y="182">jetons trouvés dans des Secrets</text><text class="t ts tg" x="530" y="202">⛔ RBAC minimal, audit</text>
+  <path class="lnr" d="M300,60 L180,96"/><path class="lnr" d="M380,60 L500,96"/>
+  <path class="lnd" d="M290,180 C330,180 350,180 386,180"/><text class="t ts" x="340" y="172">node → kubelet</text>
+</svg>
+<figcaption>Deux échelles qui se nourrissent l'une l'autre : un droit API donne un node, un node donne des droits API.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : l'escalade en trois commandes</h2>
+<pre><code class="sh">
+# depuis le conteneur compromis, avec le jeton du ServiceAccount
+$ kubectl auth can-i create pods -n cloudpizza
+yes
+$ kubectl run x --image=alpine -n cloudpizza --overrides='{"spec":{"hostPID":true,
+  "containers":[{"name":"x","image":"alpine","stdin":true,"tty":true,
+  "securityContext":{"privileged":true},"command":["nsenter","-t","1","-m","-u","-i","-n","-p","sh"]}]}}' -it
+/ # id
+uid=0(root)          # root… sur le node
+</code></pre>
+<p>Aujourd'hui chez CloudPizza : le ServiceAccount n'a plus <code>create pods</code> (RBAC), le namespace est en <code>enforce: restricted</code> (PSA refuse le Pod), et une telle tentative déclenche une alerte d'audit.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>create pods</code> est un droit d'escalade : il donne accès à tous les ServiceAccounts et Secrets du namespace.</li>
+<li>Root <em>dans</em> le conteneur n'est pas root <em>sur</em> le node… sauf si une barrière manque (privileged, hostPath, faille noyau, pas de user namespace).</li>
+<li>Les Pods créés par des <strong>contrôleurs</strong> (Deployment, Job) obéissent aux mêmes règles : <code>create deployments</code> est aussi puissant que <code>create pods</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Évasion : privileged, hostPID, hostPath, socket runtime, capabilities, faille noyau.</li>
+<li>Escalade RBAC : create pods/workloads, escalate, bind, impersonate, lecture de Secrets.</li>
+<li>Parades : PSS restricted, RBAC minimal, sandbox, nodes dédiés, audit et détection.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Réglages dangereux du Pod</span> (2.7), <span class="spiral">🔁 RBAC</span> (3.4), <span class="spiral">🔁 Node authorizer</span> (2.4). Une fois les privilèges obtenus, l'attaquant cherche à <strong>rester</strong>.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mTLS et identités de workload · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/06-service-mesh/01-mtls-et-identites"></script>
+</head>
+<body>
+<main class="content">
+<h1>mTLS et identités de workload</h1>
+<p class="lead">Une NetworkPolicy raisonne en <strong>adresses</strong> ; un service mesh raisonne en <strong>identités</strong>. Chaque service reçoit un certificat qui prouve qui il est, et chaque appel est chiffré et authentifié des deux côtés : c'est le <strong>mTLS</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès veut une règle plus fine : « Seul le service <code>commandes</code> peut appeler <code>POST /paiements</code>. Pas juste “un Pod avec tel label”, mais une identité vérifiée cryptographiquement. Et tout le trafic interne chiffré. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : une identité par workload, prouvée par un certificat court</span>
+<ul>
+<li>Le mesh (<strong>Istio</strong>, <strong>Linkerd</strong>, tous deux gradués CNCF) place un proxy à côté de chaque application (sidecar, ou proxy par node en mode <em>ambient</em>).</li>
+<li>Son control plane agit comme une <strong>CA</strong> : il délivre à chaque workload un certificat <strong>de courte durée</strong> (souvent 24 h, renouvelé automatiquement) contenant son identité au format <strong>SPIFFE</strong> : <code>spiffe://cluster.local/ns/cloudpizza/sa/commandes</code>, dérivée du <strong>ServiceAccount</strong>.</li>
+<li>Les proxies établissent le <strong>mTLS</strong> : chiffrement + authentification mutuelle, sans modifier le code.</li>
+<li>Des <strong>politiques d'autorisation</strong> (L7) décident qui peut appeler quoi : identité source, méthode HTTP, chemin.</li>
+</ul>
+<p><strong>SPIFFE</strong> est le standard d'identité ; <strong>SPIRE</strong> en est l'implémentation de référence (tous deux gradués CNCF).</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="mTLS entre deux services avec identités SPIFFE">
+  <rect class="cp" x="240" y="10" width="200" height="50" rx="10"/><text class="t tb" x="340" y="32">control plane du mesh</text><text class="t ts" x="340" y="48">CA : certificats 24 h</text>
+  <rect class="pd" x="10" y="100" width="250" height="100" rx="12"/><text class="t tb" x="135" y="122">Pod commandes</text>
+  <rect class="b" x="25" y="135" width="100" height="50" rx="8"/><text class="t ts" x="75" y="164">app</text>
+  <rect class="nd" x="140" y="135" width="105" height="50" rx="8"/><text class="t ts" x="192" y="157">proxy</text><text class="t ts" x="192" y="172">cert SPIFFE</text>
+  <rect class="pd" x="420" y="100" width="250" height="100" rx="12"/><text class="t tb" x="545" y="122">Pod paiement</text>
+  <rect class="nd" x="435" y="135" width="105" height="50" rx="8"/><text class="t ts" x="487" y="157">proxy</text><text class="t ts" x="487" y="172">vérifie + authz</text>
+  <rect class="b" x="555" y="135" width="100" height="50" rx="8"/><text class="t ts" x="605" y="164">app</text>
+  <path class="lng" d="M245,160 H431"/><text class="t ts tg" x="338" y="150">🔒 mTLS</text>
+  <path class="lnd" d="M300,60 L200,131"/><path class="lnd" d="M380,60 L480,131"/>
+  <text class="t ts tm" x="338" y="210">spiffe://cluster.local/ns/cloudpizza/sa/commandes</text>
+</svg>
+<figcaption>Le proxy de paiement sait, cryptographiquement, que l'appel vient de commandes.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret avec Istio</h2>
+<pre><code class="yaml">
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: defaut
+  namespace: cloudpizza
+spec:
+  mtls:
+    mode: STRICT                 # refuse tout trafic non mTLS (PERMISSIVE = accepte les deux)
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: paiement
+  namespace: cloudpizza
+spec:
+  selector:
+    matchLabels: { app: paiement }
+  action: ALLOW
+  rules:
+  - from:
+    - source:
+        principals: ["cluster.local/ns/cloudpizza/sa/commandes"]   # identité, pas une IP
+    to:
+    - operation:
+        methods: ["POST"]
+        paths: ["/paiements"]
+</code></pre>
+
+<h2>NetworkPolicy ou mesh ?</h2>
+<div class="table-wrap"><table>
+<tr><th></th><th>NetworkPolicy</th><th>Service mesh</th></tr>
+<tr><td>Base de décision</td><td>Labels / IP, ports (L3-L4)</td><td>Identité cryptographique, méthodes, chemins (L7)</td></tr>
+<tr><td>Chiffrement</td><td>Non</td><td>Oui (mTLS)</td></tr>
+<tr><td>Appliqué par</td><td>CNI</td><td>Proxies du mesh</td></tr>
+<tr><td>Usage</td><td>Segmentation de base, indispensable</td><td>Zero trust entre services, en complément</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Mode <strong>PERMISSIVE</strong> = mTLS facultatif (utile en migration) ; <strong>STRICT</strong> = obligatoire.</li>
+<li>Le mesh <strong>complète</strong> les NetworkPolicies, il ne les remplace pas : un Pod qui contourne son proxy n'est filtré que par le CNI.</li>
+<li>L'identité du mesh dérive du <strong>ServiceAccount</strong> : un ServiceAccount partagé = identité partagée.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>mTLS = chiffrement + authentification mutuelle, transparent pour l'application.</li>
+<li>Identités SPIFFE dérivées des ServiceAccounts ; certificats courts renouvelés automatiquement.</li>
+<li>Autorisation L7 par identité (AuthorizationPolicy) ; STRICT en production.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Service mesh</span> (KCNA Networking), <span class="spiral">🔁 zero trust</span> (1.1), <span class="spiral">🔁 PKI</span> (5.5). Le mTLS est la parade à l'<strong>attaquant sur le réseau</strong> (4.5).</p></div>
+</main>
+</body>
+</html>

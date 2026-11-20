@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIGs, KEPs et releases · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/03-community-and-collaboration/02-sigs-keps-releases"></script>
+</head>
+<body>
+<main class="content">
+<h1>SIGs, KEPs et releases</h1>
+<p class="lead">Des milliers de contributeurs, des centaines d'entreprises, trois versions par an. L'organisation du projet Kubernetes est un modèle de collaboration open source.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik a trouvé un petit bug dans la documentation de Kubernetes, et il a une idée de fonctionnalité pour les Jobs. « Je peux vraiment proposer quelque chose ? À qui ? Comment ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Le projet Kubernetes est organisé en <strong>communautés thématiques</strong>, avec des processus <strong>publics</strong> :</p>
+<ul>
+<li>Le <strong>Steering Committee</strong> : la gouvernance générale du projet Kubernetes (élu par les contributeurs).</li>
+<li>Les <strong>SIGs</strong> (<em>Special Interest Groups</em>) : chaque SIG est responsable d'une partie du projet. Par exemple <code>sig-network</code>, <code>sig-storage</code>, <code>sig-node</code>, <code>sig-apps</code>, <code>sig-auth</code>, <code>sig-docs</code>, <code>sig-release</code>, <code>sig-scheduling</code>… Ils possèdent le code, tiennent des réunions publiques et prennent les décisions de leur domaine.</li>
+<li>Les <strong>Working Groups</strong> (WG) : des groupes temporaires sur un sujet qui touche plusieurs SIGs.</li>
+<li>Les <strong>KEPs</strong> (<em>Kubernetes Enhancement Proposals</em>) : le document qui décrit toute <strong>évolution significative</strong>. Motivation, conception, plan de test, critères pour passer d'alpha à beta puis GA. Un KEP est discuté et approuvé publiquement par le SIG concerné.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma : la vie d'une fonctionnalité</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="De l'idée à la fonctionnalité stable">
+  <rect class="gr" x="10" y="60" width="110" height="60" rx="10"/><text class="t tb" x="65" y="86">💡 idée</text><text class="t ts" x="65" y="104">discussion SIG</text>
+  <rect class="cp" x="145" y="60" width="110" height="60" rx="10"/><text class="t tb" x="200" y="86">KEP</text><text class="t ts" x="200" y="104">conception</text>
+  <rect class="pd" x="280" y="60" width="110" height="60" rx="10"/><text class="t tb" x="335" y="86">alpha</text><text class="t ts" x="335" y="104">feature gate off</text>
+  <rect class="pu" x="415" y="60" width="110" height="60" rx="10"/><text class="t tb" x="470" y="86">beta</text><text class="t ts" x="470" y="104">testée, on par défaut*</text>
+  <rect class="nd" x="550" y="60" width="120" height="60" rx="10"/><text class="t tb" x="610" y="86">GA (stable)</text><text class="t ts" x="610" y="104">pour de bon</text>
+  <path class="ln" d="M120,90 H141"/><path class="ln" d="M255,90 H276"/><path class="ln" d="M390,90 H411"/><path class="ln" d="M525,90 H546"/>
+  <text class="t ts" x="340" y="160">Chaque étape prend au moins une version. Les fonctionnalités alpha s'activent avec des feature gates.</text>
+  <text class="t ts" x="340" y="180">* les nouvelles API beta sont désactivées par défaut</text>
+</svg>
+<figcaption>Une fonctionnalité met souvent plus d'un an à devenir stable. C'est le prix de la fiabilité.</figcaption>
+</figure>
+
+<h2>Le cycle de release</h2>
+<ul>
+<li>Environ <strong>3 versions mineures par an</strong>, chacune préparée en un cycle d'environ <strong>15 semaines</strong>.</li>
+<li>Une <strong>Release Team</strong> (dans <code>sig-release</code>), composée de volontaires renouvelés à chaque cycle, coordonne : suivi des KEPs, gel du code (<em>code freeze</em>), tests, documentation, notes de version.</li>
+<li>Chaque version a un nom et un logo, et est annoncée sur le blog officiel de Kubernetes.</li>
+</ul>
+
+<h2>Comment contribuer</h2>
+<ul>
+<li>Tout est <strong>public</strong> : le code sur GitHub (<code>kubernetes/kubernetes</code>, <code>kubernetes/enhancements</code>…), les discussions sur le <strong>Slack</strong> de Kubernetes et sur les listes de diffusion, les réunions enregistrées.</li>
+<li>On commence souvent par la <strong>documentation</strong>, les traductions (la doc existe en français !), les tickets étiquetés <code>good first issue</code>, ou le triage de bugs.</li>
+<li>La <strong>contributor ladder</strong> (l'échelle des contributeurs) : <em>member</em> → <em>reviewer</em> → <em>approver</em> → responsable de sous-projet. Les droits de relecture et d'approbation sont déclarés dans des fichiers <code>OWNERS</code>.</li>
+<li>On signe un accord de contribution (CLA) et on respecte le <strong>code de conduite</strong>.</li>
+</ul>
+
+<h2>🔍 L'exemple concret : la contribution de Malik</h2>
+<pre><code class="sh">
+# 1. Il forke le dépôt de la documentation et corrige la page
+$ git clone https://github.com/malik/website && cd website
+$ git checkout -b fix-job-doc
+# ... correction ...
+$ git commit -s -m "Fix backoffLimit example in Job concept page"   # -s : signature (DCO)
+$ git push origin fix-job-doc
+# 2. Il ouvre une pull request, un bot ajoute les labels, un reviewer de sig-docs relit,
+#    un approver tape « /approve » en commentaire, et la PR est fusionnée automatiquement.
+# 3. Pour son idée sur les Jobs : il en parle d'abord sur le Slack de sig-apps
+#    et à la réunion du SIG, avant d'écrire éventuellement un KEP.
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>SIG = groupe permanent qui possède une partie du projet. WG = groupe temporaire et transverse.</strong></li>
+<li><strong>KEP = proposition d'évolution.</strong> Pour une simple correction de bug, une pull request suffit.</li>
+<li>Les décisions ne sont pas prises par une seule entreprise : elles se prennent en public, au sein des SIGs.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Steering Committee</strong> (gouvernance), <strong>SIGs</strong> (domaines du projet), <strong>WGs</strong> (sujets transverses).</li>
+<li><strong>KEP</strong> : processus public pour toute évolution importante, de l'alpha à la GA (feature gates).</li>
+<li>Environ 3 releases par an, coordonnées par la <strong>Release Team</strong> (<code>sig-release</code>).</li>
+<li>Contribuer : documentation, <code>good first issue</code>, Slack, réunions de SIG, contributor ladder, fichiers <code>OWNERS</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le passage alpha → beta → GA, tu l'as vu dans les versions d'API <span class="spiral">🔁 Anatomie d'un YAML</span>, et le rythme des versions dans <span class="spiral">🔁 Versions et cycle de vie</span>. Dernière page du cours : les <strong>métiers</strong> qui font vivre le cloud native au quotidien.</p></div>
+</main>
+</body>
+</html>

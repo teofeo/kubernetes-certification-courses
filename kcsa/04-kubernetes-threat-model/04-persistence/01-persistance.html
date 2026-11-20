@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rester dans le cluster : la persistance · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/04-persistence/01-persistance"></script>
+</head>
+<body>
+<main class="content">
+<h1>Rester dans le cluster : la persistance</h1>
+<p class="lead">Un attaquant qui a réussi veut garder l'accès, même si on supprime son Pod, change un mot de passe ou redémarre un node. Kubernetes offre beaucoup d'endroits où se cacher, parce qu'il est fait pour <strong>recréer</strong> ce qu'on lui décrit.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Étape ⑤ : Jade supprime le Pod du mineur. Il revient dix minutes plus tard. Elle le supprime encore : il revient. Inès trouve un <strong>CronJob</strong> nommé <code>log-rotate</code> et un fichier <code>/etc/kubernetes/manifests/kube-metrics.yaml</code> sur le node <code>w2</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les cachettes de Kubernetes</span>
+<div class="table-wrap"><table>
+<tr><th>Technique</th><th>Pourquoi ça persiste</th><th>Comment le voir / l'empêcher</th></tr>
+<tr><td><strong>Workloads</strong> (CronJob, DaemonSet, Deployment)</td><td>Les contrôleurs recréent le Pod malveillant</td><td>RBAC, admission (images signées), audit des créations</td></tr>
+<tr><td><strong>Static Pod</strong> (<code>/etc/kubernetes/manifests</code>)</td><td>Le kubelet le lance depuis le disque du node, hors API ; il réapparaît comme « mirror Pod »</td><td>Pas d'accès root au node (PSS) ; intégrité des fichiers ; détection</td></tr>
+<tr><td><strong>Identités</strong> : jeton de SA sans expiration, certificat client, nouveau ServiceAccount</td><td>Accès qui survit au changement de mot de passe</td><td>Jetons liés et courts, audit des CSR et des Secrets de jetons</td></tr>
+<tr><td><strong>RBAC</strong> : ClusterRoleBinding discret</td><td>Droits permanents</td><td>Revue régulière des bindings, alertes d'audit</td></tr>
+<tr><td><strong>Webhook d'admission</strong> malveillant</td><td>Modifie chaque nouveau Pod (injecte un conteneur)</td><td>RBAC sur les WebhookConfigurations, audit</td></tr>
+<tr><td><strong>Image piégée</strong> dans le registre</td><td>Chaque redéploiement relance la porte dérobée</td><td>Signature, tags immuables, digests</td></tr>
+<tr><td><strong>Node</strong> : clé SSH, service systemd, binaire modifié</td><td>Hors de Kubernetes</td><td>Nodes immuables (reconstruits plutôt que réparés)</td></tr>
+</table></div>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Endroits où un attaquant peut persister">
+  <rect class="cp" x="10" y="20" width="300" height="170" rx="12"/><text class="t tb" x="160" y="44">dans l'API (etcd)</text>
+  <text class="t ts" x="160" y="70">CronJob / DaemonSet</text><text class="t ts" x="160" y="90">ClusterRoleBinding</text><text class="t ts" x="160" y="110">ServiceAccount + jeton</text><text class="t ts" x="160" y="130">MutatingWebhookConfiguration</text><text class="t ts tg" x="160" y="170">👁 visible dans l'audit</text>
+  <rect class="nd" x="370" y="20" width="300" height="170" rx="12"/><text class="t tb" x="520" y="44">sur le node</text>
+  <text class="t ts" x="520" y="70">/etc/kubernetes/manifests (static Pod)</text><text class="t ts" x="520" y="90">clé SSH, service systemd</text><text class="t ts" x="520" y="110">kubelet.conf volé</text><text class="t ts" x="520" y="130">binaire modifié</text><text class="t ts tr" x="520" y="170">⚠ invisible pour l'audit API</text>
+</svg>
+<figcaption>Une persistance dans l'API se voit dans l'audit ; une persistance sur le node demande une détection au niveau du node.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : le nettoyage</h2>
+<pre><code class="sh">
+$ kubectl get cronjobs,daemonsets -A --sort-by=.metadata.creationTimestamp | tail
+$ kubectl get clusterrolebindings -o wide | grep -v "^system:"
+$ kubectl get mutatingwebhookconfigurations,validatingwebhookconfigurations
+$ kubectl get pods -A -o json | jq -r '.items[] | select(.metadata.annotations["kubernetes.io/config.mirror"]) | .metadata.name'
+# mirror Pods = static Pods : chacun doit correspondre à un composant attendu
+</code></pre>
+<p>Pour un node compromis, la bonne réponse n'est pas de le nettoyer à la main, mais de le <strong>retirer et le reconstruire</strong> (infrastructure immuable), puis de <strong>changer tous les identifiants</strong> qu'il a pu voir.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Supprimer le Pod ne suffit pas si un <strong>contrôleur</strong> le recrée.</li>
+<li>Un <strong>static Pod</strong> ne se supprime pas via l'API : son mirror Pod revient tant que le fichier est sur le node.</li>
+<li>Après un incident, changer <strong>tous</strong> les identifiants exposés (jetons, Secrets, certificats, clés cloud).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Persistance dans l'API : workloads, RBAC, identités, webhooks, images.</li>
+<li>Persistance sur le node : static Pods, SSH, systemd ; nodes immuables.</li>
+<li>Détection : audit (API) + Falco (node) ; réponse : reconstruire et changer les identifiants.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Audit</span> (3.7), <span class="spiral">🔁 webhooks</span> (5.7), <span class="spiral">🔁 détection</span> (5.3). Ensuite, l'attaquant se déplace sur le <strong>réseau</strong>.</p></div>
+</main>
+</body>
+</html>

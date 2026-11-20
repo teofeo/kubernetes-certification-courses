@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StatefulSet et stockage · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/04-volumes/03-statefulset-et-stockage"></script>
+</head>
+<body>
+<main class="content">
+<h1>StatefulSet et stockage</h1>
+<p class="lead">Un PVC dans un Deployment est partagé par tous ses Pods. Pour un disque <strong>par Pod</strong>, le StatefulSet génère les PVC lui-même, avec <code>volumeClaimTemplates</code>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Nora monte le même PVC dans les 3 réplicas de redis : deux Pods restent bloqués en <code>ContainerCreating</code>. Malik : « Trois instances de redis, trois disques. C'est le travail du StatefulSet. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : un modèle de PVC, un PVC par Pod</span>
+<ul>
+<li><code>volumeClaimTemplates</code> : un modèle ; le StatefulSet crée <code>&lt;template&gt;-&lt;statefulset&gt;-&lt;n°&gt;</code> (ex. <code>data-redis-0</code>).</li>
+<li>Si <code>redis-1</code> est recréé, il retrouve <strong>son</strong> PVC <code>data-redis-1</code>.</li>
+<li>Supprimer ou réduire le StatefulSet <strong>garde</strong> les PVC par défaut (<code>persistentVolumeClaimRetentionPolicy</code> permet de changer ce comportement).</li>
+<li>Les volumeClaimTemplates ne se modifient pas après création (sauf pour certains champs) : on prévoit la bonne taille.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Deployment avec un PVC partagé contre StatefulSet">
+  <text class="tb" x="20" y="22">Deployment + 1 PVC</text>
+  <rect class="pd" x="20" y="35" width="80" height="30" rx="6"/><text class="t ts" x="60" y="55">Pod a</text>
+  <rect class="pd" x="110" y="35" width="80" height="30" rx="6"/><text class="t ts" x="150" y="55">Pod b</text>
+  <rect class="pd" x="200" y="35" width="80" height="30" rx="6"/><text class="t ts" x="240" y="55">Pod c</text>
+  <rect class="rd" x="90" y="105" width="120" height="34" rx="6"/><text class="t ts" x="150" y="127">1 PVC RWO</text>
+  <path class="lnr" d="M60,65 L130,102"/><path class="lnr" d="M150,65 V102"/><path class="lnr" d="M240,65 L170,102"/>
+  <text class="ts" x="20" y="160">RWO : un seul node peut l'attacher</text>
+  <text class="tb" x="370" y="22">StatefulSet + volumeClaimTemplates</text>
+  <rect class="pd" x="370" y="35" width="90" height="30" rx="6"/><text class="t ts" x="415" y="55">redis-0</text>
+  <rect class="pd" x="475" y="35" width="90" height="30" rx="6"/><text class="t ts" x="520" y="55">redis-1</text>
+  <rect class="pd" x="580" y="35" width="90" height="30" rx="6"/><text class="t ts" x="625" y="55">redis-2</text>
+  <rect class="nd" x="370" y="105" width="90" height="34" rx="6"/><text class="t ts" x="415" y="127">data-redis-0</text>
+  <rect class="nd" x="475" y="105" width="90" height="34" rx="6"/><text class="t ts" x="520" y="127">data-redis-1</text>
+  <rect class="nd" x="580" y="105" width="90" height="34" rx="6"/><text class="t ts" x="625" y="127">data-redis-2</text>
+  <path class="lng" d="M415,65 V102"/><path class="lng" d="M520,65 V102"/><path class="lng" d="M625,65 V102"/>
+</svg>
+<figcaption>Un PVC partagé en RWO coince les Pods ; un PVC par Pod les libère.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k get pvc -n fidelite
+NAME           STATUS   VOLUME        CAPACITY   ACCESS MODES   STORAGECLASS
+data-redis-0   Bound    pvc-3e1f…     1Gi        RWO            rapide
+data-redis-1   Bound    pvc-77a0…     1Gi        RWO            rapide
+data-redis-2   Bound    pvc-c41d…     1Gi        RWO            rapide
+$ k delete pod redis-1 -n fidelite        # il revient avec le même nom… et le même disque
+$ k scale statefulset redis --replicas=2 -n fidelite
+$ k get pvc -n fidelite                   # data-redis-2 est toujours là
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k explain statefulset.spec.volumeClaimTemplates
+$ k explain statefulset.spec.persistentVolumeClaimRetentionPolicy
+$ k get pods -l app=redis -n fidelite -w     # création dans l'ordre : 0, puis 1, puis 2
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (7 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée le StatefulSet <code>soldes</code> (image <code>redis:7</code>, 2 réplicas, Service headless <code>soldes</code> à créer aussi, port 6379) avec un disque de <code>500Mi</code> par Pod, classe <code>rapide</code>, monté sur <code>/data</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create service clusterip soldes --clusterip=None --tcp=6379 -n fidelite
+</code></pre>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: soldes
+  namespace: fidelite
+spec:
+  serviceName: soldes
+  replicas: 2
+  selector:
+    matchLabels: { app: soldes }      # create service a mis le selector app=soldes
+  template:
+    metadata:
+      labels: { app: soldes }
+    spec:
+      containers:
+      - name: redis
+        image: redis:7
+        ports:
+        - containerPort: 6379
+        volumeMounts:
+        - { name: data, mountPath: /data }
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      storageClassName: rapide
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 500Mi
+</code></pre>
+<pre><code class="sh">
+$ k get sts,pvc -n fidelite        # data-soldes-0 et data-soldes-1 Bound
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Monter un PVC unique dans un Deployment à plusieurs réplicas, en RWO.</li>
+<li>Croire que supprimer le StatefulSet libère les disques : les PVC restent (et coûtent).</li>
+<li>Oublier que le nom du volume dans <code>volumeMounts</code> = <code>metadata.name</code> du template.</li>
+<li><code>kubectl create service clusterip</code> met le selector <code>app=&lt;nom&gt;</code> : les labels des Pods doivent correspondre.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Un disque par Pod : <code>volumeClaimTemplates</code> dans un StatefulSet.</li>
+<li>PVC nommés <code>template-statefulset-n</code>, gardés après suppression.</li>
+<li>Deployment + PVC = partagé ; StatefulSet = individuel.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>🎉 Fin du domaine 1 ! L'application est construite. Avant de la déployer pour de bon, il faut la configurer et la sécuriser : on passe au <strong>domaine 4</strong>, comme annoncé dans l'ordre de lecture.</p></div>
+</main>
+</body>
+</html>

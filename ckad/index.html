@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CKAD : le sommaire · Cours Kubernetes</title>
+<link rel="stylesheet" href="../assets/css/style.css">
+<script src="../assets/js/nav.js" data-page="ckad/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD</span><span class="badge muted">Certified Kubernetes Application Developer</span></div>
+<h1>CKAD : le sommaire</h1>
+<p class="lead">La troisième marche, et la première <strong>au clavier</strong>. En KCNA, tu as compris Kubernetes ; en KCSA, tu as appris à le protéger. Ici, tu apprends à <strong>écrire, déployer et réparer une application</strong>, vite et sans te tromper.</p>
+
+<div class="box exam"><span class="box-title">🎓 L'examen en bref</span>
+<ul>
+<li><strong>2 heures</strong>, <strong>15 à 20 tâches pratiques</strong> à réaliser dans un vrai terminal, sur de vrais clusters. Aucun QCM.</li>
+<li>Chaque tâche a un <strong>poids</strong> (de 2 à 10 % environ) et se fait sur un hôte indiqué, joint en <code>ssh</code>.</li>
+<li>Documentation autorisée : <code>kubernetes.io/docs</code>, <code>kubernetes.io/blog</code> et <code>helm.sh/docs</code>.</li>
+<li>Seuil de réussite annoncé par les guides récents : <strong>66 %</strong>. Tous les détails sont dans <a href="00-prologue/02-l-examen-pratique.html">L'examen pratique, mode d'emploi</a>.</li>
+</ul></div>
+
+<h2>Les 5 domaines officiels de la CNCF</h2>
+<div class="weights">
+  <div style="width:20%;background:#326ce5">D1 · 20 %</div>
+  <div style="width:20%;background:#2f8f4e">D2 · 20 %</div>
+  <div style="width:15%;background:#d9731a">D3 · 15 %</div>
+  <div style="width:25%;background:#c0392b">D4 · 25 %</div>
+  <div style="width:20%;background:#7c4ddb">D5 · 20 %</div>
+</div>
+<p class="notice">Application Design and Build · Application Deployment · Application Observability and Maintenance · Application Environment, Configuration and Security · Services and Networking</p>
+
+<div class="box idea"><span class="box-title">💡 L'ordre de lecture suit la vie de l'application</span>
+<p>Les <strong>noms et numéros officiels</strong> sont conservés partout, mais on lit dans l'ordre où Malik construit le service <code>fidelite</code> :</p>
+<ol>
+<li><strong>Domaine 1 · Design and Build</strong> : l'image, la bonne ressource, les Pods à plusieurs conteneurs, les volumes.</li>
+<li><strong>Domaine 4 · Environment, Configuration and Security</strong> : la configuration, les Secrets, les ressources, l'identité et la sécurité de l'application. On en a besoin avant de déployer.</li>
+<li><strong>Domaine 2 · Deployment</strong> : rolling updates, blue/green, canary, Helm et Kustomize.</li>
+<li><strong>Domaine 5 · Services and Networking</strong> : exposer l'application, la protéger par NetworkPolicy, l'ouvrir au monde par un Ingress.</li>
+<li><strong>Domaine 3 · Observability and Maintenance</strong> : probes, logs, surveillance, dépréciations d'API et débogage. On le lit en dernier, car déboguer demande de connaître tout le reste.</li>
+</ol></div>
+
+<div class="box tache"><span class="box-title">🎯 Nouveau dans la CKAD : deux encadrés en plus</span>
+<ul>
+<li><strong>⌨️ Au clavier</strong> : la façon la plus rapide de le faire à l'examen (commande impérative, génération de YAML, <code>kubectl explain</code>…).</li>
+<li><strong>🎯 Tâche type examen</strong> : un énoncé dans le style de la CKAD, avec une solution dépliable. Essaie de l'écrire de tête (ou sur un brouillon) avant de l'ouvrir.</li>
+</ul>
+<p>Les quiz contiennent aussi des <strong>commandes à taper</strong> (⌨️), et la révision propose une <strong>simulation pratique</strong> chronométrée en plus de l'examen blanc QCM.</p></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ce qu'il faut avoir en tête depuis la KCNA et la KCSA</span>
+<p>Pods, Deployments, Services, ConfigMaps, RBAC, securityContext, NetworkPolicy… tu les connais déjà. La CKAD ne les présente plus : elle t'apprend à les <strong>écrire vite et juste</strong>. Les badges <span class="spiral">🔁 On y revient</span> signalent chaque retour.</p></div>
+
+<div data-toc="course"></div>
+</main>
+</body>
+</html>

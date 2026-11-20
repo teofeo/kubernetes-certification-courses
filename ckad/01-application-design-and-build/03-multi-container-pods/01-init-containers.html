@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les init containers · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/03-multi-container-pods/01-init-containers"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les init containers</h1>
+<p class="lead">Des conteneurs qui s'exécutent <strong>avant</strong> l'application, un par un, jusqu'au bout. Parfaits pour attendre une dépendance, préparer un fichier ou migrer une base.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Au démarrage, <code>fidelite</code> plante si la base n'a pas encore le bon schéma. Nora ajoute un <code>sleep 30</code> dans son script. Malik : « Et si la base met 31 secondes ? On ajoute un init container qui migre le schéma : l'application ne démarrera qu'après sa réussite. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : une file d'attente avant l'application</span>
+<ul>
+<li>Déclarés dans <code>spec.initContainers</code>, ils démarrent <strong>dans l'ordre</strong>, chacun après la <strong>réussite</strong> du précédent.</li>
+<li>Les conteneurs de l'application ne démarrent qu'après la réussite de tous.</li>
+<li>En cas d'échec, le kubelet réessaie (selon <code>restartPolicy</code>) : le Pod affiche <code>Init:Error</code> ou <code>Init:CrashLoopBackOff</code>.</li>
+<li>Ils partagent les volumes du Pod : un init container peut préparer un fichier que l'application lira.</li>
+<li>Ils peuvent utiliser une autre image (avec des outils que l'image de l'application n'a pas).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 140" role="img" aria-label="Séquence des init containers">
+  <rect class="gr" x="10" y="45" width="150" height="50" rx="8"/><text class="t ts" x="85" y="66">init 1</text><text class="t ts" x="85" y="83">attendre-postgres</text>
+  <rect class="gr" x="190" y="45" width="150" height="50" rx="8"/><text class="t ts" x="265" y="66">init 2</text><text class="t ts" x="265" y="83">migrer-schema</text>
+  <rect class="pd" x="370" y="45" width="300" height="50" rx="8"/><text class="t tb" x="520" y="66">conteneurs de l'application</text><text class="t ts" x="520" y="83">fidelite (+ sidecars)</text>
+  <path class="ln" d="M160,70 H187"/><path class="ln" d="M340,70 H367"/>
+  <text class="t ts" x="175" y="120">chacun doit réussir (code 0) avant le suivant</text>
+  <text class="t ts" x="520" y="120">STATUS : Init:0/2 → Init:1/2 → Running</text>
+</svg>
+<figcaption>Un init container est un « avant ». Il ne tourne jamais en même temps que l'application.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+spec:
+  initContainers:
+  - name: attendre-postgres
+    image: busybox:1.36
+    command: ["sh", "-c", "until nc -z postgres-0.postgres.cloudpizza 5432; do echo attente; sleep 2; done"]
+  - name: migrer-schema
+    image: registry.cloudpizza.fr/fidelite:1.1          # même image, autre commande
+    command: ["python", "-m", "fidelite.migrer"]
+    envFrom:
+    - secretRef: { name: fidelite-db }
+  containers:
+  - name: fidelite
+    image: registry.cloudpizza.fr/fidelite:1.1
+    ports:
+    - containerPort: 8080
+</code></pre>
+<pre><code class="sh">
+$ k get pod fidelite-7d… -n fidelite
+NAME           READY   STATUS     RESTARTS   AGE
+fidelite-7d…   0/1     Init:1/2   0          40s     # le 1er a réussi, le 2e tourne
+$ k logs fidelite-7d… -c migrer-schema -n fidelite      # les logs d'un init container
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<p>Pas de commande pour ajouter un init container : on génère le Pod ou le Deployment, puis on ajoute le bloc <code>initContainers</code> au même niveau que <code>containers</code>. <code>k explain pod.spec.initContainers</code> rappelle les champs.</p></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Deployment <code>vitrine</code> (nginx) sert le dossier <code>/usr/share/nginx/html</code>, monté depuis un volume <code>emptyDir</code> nommé <code>html</code>. Ajoute un init container <code>preparer</code> (image <code>busybox:1.36</code>) qui écrit <code>Programme fidélité</code> dans <code>index.html</code> de ce volume.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+    spec:
+      initContainers:
+      - name: preparer
+        image: busybox:1.36
+        command: ["sh", "-c", "echo 'Programme fidélité' &gt; /travail/index.html"]
+        volumeMounts:
+        - name: html
+          mountPath: /travail           # chemin libre : c'est le même volume
+      containers:
+      - name: nginx
+        image: nginx:1.27
+        volumeMounts:
+        - name: html
+          mountPath: /usr/share/nginx/html
+      volumes:
+      - name: html
+        emptyDir: {}
+</code></pre>
+<pre><code class="sh">
+$ k exec deploy/vitrine -n fidelite -- cat /usr/share/nginx/html/index.html    # vérifier
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un init container qui ne se termine jamais (serveur, boucle infinie) : l'application ne démarre jamais.</li>
+<li>Les init containers classiques n'acceptent pas de readiness/liveness probes.</li>
+<li>Les logs d'un init container demandent <code>-c nom</code>.</li>
+<li>Le volume doit être déclaré dans <code>volumes</code> <strong>et</strong> monté dans les deux conteneurs.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>initContainers</code> : avant l'application, dans l'ordre, chacun jusqu'au succès.</li>
+<li>Statut <code>Init:x/y</code>, logs avec <code>-c</code>.</li>
+<li>Ils partagent les volumes du Pod.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>L'état <code>Init:0/1</code> a été vu en <span class="spiral">🔁 KCNA (lire les états des Pods)</span>. Page suivante : les conteneurs qui tournent <strong>en même temps</strong> que l'application, les sidecars.</p></div>
+</main>
+</body>
+</html>

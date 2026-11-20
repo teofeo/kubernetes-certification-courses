@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La méthode de débogage · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/05-debugging/01-la-methode"></script>
+</head>
+<body>
+<main class="content">
+<h1>La méthode de débogage</h1>
+<p class="lead">Le statut du Pod dit à quelle étape ça bloque ; chaque étape a sa commande. Avec cette carte, on ne cherche plus au hasard.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Nora face à un Pod en erreur : elle lance <code>logs</code>, puis <code>describe</code>, puis supprime le Pod, puis relance <code>logs</code>. Malik : « Lis d'abord le STATUS. Il te dit dans quelle pièce chercher. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : statut → étape → commande</span>
+<ul>
+<li><code>Pending</code> : pas de node trouvé → <code>describe pod</code> (événements du scheduler : ressources, taints, affinités, PVC).</li>
+<li><code>ContainerCreating</code> qui dure : volume (Secret, ConfigMap, PVC) ou réseau → <code>describe pod</code>.</li>
+<li><code>ErrImagePull</code> / <code>ImagePullBackOff</code> : nom, tag, droits du registre → <code>describe pod</code>.</li>
+<li><code>CreateContainerConfigError</code> : ConfigMap, Secret ou clé manquants → <code>describe pod</code>.</li>
+<li><code>CrashLoopBackOff</code>, <code>Error</code> : l'application s'arrête → <code>logs --previous</code>, puis <code>describe</code> (code de sortie, OOMKilled).</li>
+<li><code>Running</code> mais <code>0/1</code> : readiness → <code>describe</code> (événements Unhealthy).</li>
+<li><code>Running 1/1</code> mais ça ne marche pas : Service, NetworkPolicy, configuration → <code>exec</code>, <code>port-forward</code>, <code>debug</code>.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Carte des statuts et des outils">
+  <rect class="gr" x="10" y="20" width="120" height="44" rx="8"/><text class="t ts" x="70" y="47">Pending</text>
+  <rect class="gr" x="145" y="20" width="160" height="44" rx="8"/><text class="t ts" x="225" y="40">ContainerCreating</text><text class="t ts" x="225" y="56">ImagePull / ConfigError</text>
+  <rect class="rd" x="320" y="20" width="160" height="44" rx="8"/><text class="t ts" x="400" y="47">CrashLoopBackOff</text>
+  <rect class="pd" x="495" y="20" width="175" height="44" rx="8"/><text class="t ts" x="582" y="40">Running 0/1</text><text class="t ts" x="582" y="56">ou 1/1 mais KO</text>
+  <rect class="cp" x="10" y="110" width="295" height="44" rx="8"/><text class="t ts tm" x="157" y="137">kubectl describe pod (Events)</text>
+  <rect class="cp" x="320" y="110" width="160" height="44" rx="8"/><text class="t ts tm" x="400" y="130">logs --previous</text><text class="t ts tm" x="400" y="146">+ describe</text>
+  <rect class="cp" x="495" y="110" width="175" height="44" rx="8"/><text class="t ts tm" x="582" y="130">describe · exec</text><text class="t ts tm" x="582" y="146">port-forward · debug</text>
+  <path class="ln" d="M70,64 L120,107"/><path class="ln" d="M225,64 L190,107"/><path class="ln" d="M400,64 V107"/><path class="ln" d="M582,64 V107"/>
+  <text class="t ts" x="340" y="180">Avant de supprimer quoi que ce soit : lire.</text>
+</svg>
+<figcaption>Le statut oriente ; les événements et les logs expliquent.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k get pods -n fidelite
+NAME                         READY   STATUS                       RESTARTS   AGE
+campagnes-5f…                0/1     CreateContainerConfigError   0          2m
+fidelite-7d…                 0/1     CrashLoopBackOff             5          6m
+rapports-28911…              0/1     Pending                      0          9m
+$ k describe pod campagnes-5f… -n fidelite | tail -1
+  Warning  Failed  kubelet  Error: configmap "campagnes-config" not found
+$ k logs fidelite-7d… -n fidelite --previous | tail -1
+KeyError: 'REDIS_URL'
+$ k describe pod rapports-28911… -n fidelite | grep -A2 FailedScheduling
+  0/3 nodes are available: 3 Insufficient memory.
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k get pods -A | grep -v -E "Running|Completed"        # tout ce qui va mal, partout
+$ k describe pod x -n ns | sed -n '/Events/,$p'          # seulement les événements
+$ k get pod x -n ns -o yaml | grep -A8 containerStatuses # état détaillé, codes de sortie
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite</div>
+<p>Dans tout le cluster, un seul Pod n'est ni Running ni Completed. Écris dans <code>/opt/course/26/pod.txt</code> son namespace et son nom (<code>namespace/nom</code>), et dans <code>/opt/course/26/raison.txt</code> la raison de son état.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k get pods -A | grep -v -E "Running|Completed"
+lyon   vitrine-lyon-6c…   0/1   ImagePullBackOff   0   20m
+$ echo "lyon/vitrine-lyon-6c…" &gt; /opt/course/26/pod.txt
+$ k describe pod vitrine-lyon-6c… -n lyon | grep -m1 "Failed to pull"
+$ echo "image introuvable : tag 3.2.0 inexistant (manifest unknown)" &gt; /opt/course/26/raison.txt
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Supprimer le Pod pour « voir s'il revient » : on perd les événements et les logs précédents.</li>
+<li>Lire les logs d'un Pod Pending : il n'y en a pas.</li>
+<li>Oublier <code>--previous</code> sur un CrashLoopBackOff.</li>
+<li>S'arrêter à « Running » : un Pod Running peut ne pas être Ready, ou être injoignable.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Pending, ContainerCreating, ImagePull, ConfigError → <code>describe</code>.</li>
+<li>CrashLoopBackOff → <code>logs --previous</code> + <code>describe</code>.</li>
+<li>Running mais KO → Service, réseau, config : <code>exec</code>, <code>port-forward</code>, <code>debug</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>La méthode d'enquête et les états des Pods : <span class="spiral">🔁 KCNA (troubleshooting)</span>. Page suivante : entrer dans un conteneur, ou dans une copie de celui-ci.</p></div>
+</main>
+</body>
+</html>

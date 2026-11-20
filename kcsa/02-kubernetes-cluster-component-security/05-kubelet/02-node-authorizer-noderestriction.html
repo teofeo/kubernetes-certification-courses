@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Node authorizer et NodeRestriction · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/05-kubelet/02-node-authorizer-noderestriction"></script>
+</head>
+<body>
+<main class="content">
+<h1>Node authorizer et NodeRestriction</h1>
+<p class="lead">La page précédente protégeait le kubelet <em>contre</em> les autres. Celle-ci protège le cluster <em>contre</em> un kubelet compromis : il ne doit voir et modifier que ce qui concerne son propre node.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Dans l'incident, l'attaquant est devenu root sur le node <code>w2</code>. Il a trouvé le kubeconfig du kubelet dans <code>/etc/kubernetes/kubelet.conf</code>. Question d'Inès : « Avec cette identité, peut-il lire les Secrets des Pods de <code>w1</code> ? Se déclarer node PCI ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux mécanismes complémentaires</span>
+<ul>
+<li><strong>Node authorizer</strong> (mode d'autorisation <code>Node</code>) : un kubelet (identité <code>system:node:w2</code>, groupe <code>system:nodes</code>) ne peut <strong>lire</strong> que les Secrets, ConfigMaps, PVC et ServiceAccounts utilisés par les Pods <strong>placés sur son node</strong>.</li>
+<li><strong>NodeRestriction</strong> (contrôleur d'admission) : un kubelet ne peut <strong>modifier</strong> que son propre objet Node et les Pods de son node, et ne peut pas poser sur lui-même certains labels réservés (<code>node-restriction.kubernetes.io/</code>).</li>
+</ul>
+<p>Résultat : un node compromis expose les Pods qui y tournent, mais <strong>pas tout le cluster</strong>.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 210" role="img" aria-label="Un kubelet compromis ne voit que les Secrets de ses Pods">
+  <rect class="rd" x="10" y="60" width="160" height="80" rx="12"/><text class="t tb" x="90" y="88">kubelet w2</text><text class="t ts" x="90" y="106">compromis</text><text class="t ts tm" x="90" y="124">system:node:w2</text>
+  <rect class="cp" x="240" y="60" width="180" height="80" rx="12"/><text class="t tb" x="330" y="88">API server</text><text class="t ts" x="330" y="106">authZ : Node</text><text class="t ts" x="330" y="124">admission : NodeRestriction</text>
+  <rect class="nd" x="490" y="20" width="180" height="50" rx="10"/><text class="t ts" x="580" y="42">Secret d'un Pod sur w2</text><text class="t ts tg" x="580" y="58">✅ lisible</text>
+  <rect class="rd" x="490" y="80" width="180" height="50" rx="10"/><text class="t ts" x="580" y="102">Secret d'un Pod sur w1</text><text class="t ts tr" x="580" y="118">⛔ refusé</text>
+  <rect class="rd" x="490" y="140" width="180" height="50" rx="10"/><text class="t ts" x="580" y="162">modifier le Node w1</text><text class="t ts tr" x="580" y="178">⛔ refusé</text>
+  <path class="ln" d="M170,100 H236"/><path class="lng" d="M420,85 C450,85 460,45 486,45"/><path class="lnr" d="M420,100 H486"/><path class="lnr" d="M420,115 C450,115 460,165 486,165"/>
+</svg>
+<figcaption>Le rayon d'explosion d'un node compromis se limite à ce node.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+# l'API server
+--authorization-mode=Node,RBAC
+--enable-admission-plugins=NodeRestriction
+
+# tentative depuis l'identité du kubelet de w2
+$ kubectl --kubeconfig=/etc/kubernetes/kubelet.conf get secret postgres -n cloudpizza
+Error from server (Forbidden): secrets "postgres" is forbidden: User "system:node:w2"
+cannot get resource "secrets" ... no relationship found between node 'w2' and this object
+
+$ kubectl --kubeconfig=/etc/kubernetes/kubelet.conf label node w2 node-restriction.kubernetes.io/pci=true
+Error from server (Forbidden): ... is not allowed to modify labels: node-restriction.kubernetes.io/pci
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Node</strong> = mode d'<strong>autorisation</strong> ; <strong>NodeRestriction</strong> = plugin d'<strong>admission</strong>. Les deux sont nécessaires.</li>
+<li>Utiliser le préfixe <code>node-restriction.kubernetes.io/</code> pour les labels qui servent à isoler des charges : un kubelet ne peut pas se les attribuer.</li>
+<li>Un node compromis donne quand même accès aux <strong>Secrets des Pods qui y tournent</strong> : d'où l'intérêt des nodes dédiés pour les charges sensibles.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Node authorizer : un kubelet ne lit que les objets de ses propres Pods.</li>
+<li>NodeRestriction : un kubelet ne modifie que son Node et ses Pods, sans labels réservés.</li>
+<li>Configuration : <code>--authorization-mode=Node,RBAC</code> + <code>NodeRestriction</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Modes d'autorisation</span> (3.4). Le node compromis est l'étape ④ de l'incident, rejouée en <strong>Privilege Escalation</strong> (4.7).</p></div>
+</main>
+</body>
+</html>

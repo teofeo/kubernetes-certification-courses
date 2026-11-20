@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Écrire un bon Dockerfile · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/01-container-images/01-un-bon-dockerfile"></script>
+</head>
+<body>
+<main class="content">
+<h1>Écrire un bon Dockerfile</h1>
+<p class="lead">Un Dockerfile décrit, étape par étape, comment fabriquer l'image. Bien écrit, il donne une image petite, rapide à reconstruire et sans root.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le premier Dockerfile de Nora produit une image de 1,1 Go qui tourne en root, et chaque modification du code relance 4 minutes d'installation. Inès passe derrière : « Trois problèmes, trois corrections. On les voit ensemble. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : une recette, des couches, un cache</span>
+<ul>
+<li>Chaque instruction (<code>FROM</code>, <code>RUN</code>, <code>COPY</code>…) crée une <strong>couche</strong>. Si une couche change, toutes les suivantes sont reconstruites.</li>
+<li><strong>Ordre</strong> : ce qui change rarement (dépendances) en haut, ce qui change souvent (code) en bas.</li>
+<li><strong>Multi-étapes</strong> (multi-stage) : on compile dans une image complète, on ne copie que le résultat dans une image minimale.</li>
+<li><strong><code>USER</code></strong> : on termine par un utilisateur non root.</li>
+<li><code>CMD</code> donne la commande par défaut ; <code>ENTRYPOINT</code> fixe le programme, <code>CMD</code> devient ses arguments par défaut.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Construction multi-étapes">
+  <rect class="zone" x="10" y="20" width="300" height="160" rx="10"/><text class="ts" x="22" y="38">étape « build » (python:3.12)</text>
+  <rect class="gr" x="30" y="50" width="260" height="30" rx="6"/><text class="t ts" x="160" y="70">COPY requirements.txt + pip install</text>
+  <rect class="gr" x="30" y="88" width="260" height="30" rx="6"/><text class="t ts" x="160" y="108">COPY du code</text>
+  <rect class="rd" x="30" y="126" width="260" height="40" rx="6"/><text class="t ts" x="160" y="144">compilateurs, cache pip, outils…</text><text class="t ts" x="160" y="159">(jeté à la fin)</text>
+  <rect class="zone" x="370" y="20" width="300" height="160" rx="10"/><text class="ts" x="382" y="38">image finale (python:3.12-slim)</text>
+  <rect class="nd" x="390" y="60" width="260" height="34" rx="6"/><text class="t ts" x="520" y="82">COPY --from=build /venv</text>
+  <rect class="nd" x="390" y="102" width="260" height="34" rx="6"/><text class="t ts" x="520" y="124">COPY du code</text>
+  <rect class="pd" x="390" y="144" width="260" height="28" rx="6"/><text class="t ts" x="520" y="163">USER 10001 · CMD</text>
+  <path class="ln" d="M290,65 C340,65 340,77 387,77"/>
+</svg>
+<figcaption>On ne garde dans l'image finale que ce qui sert à exécuter l'application.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<p class="code-label">fidelite/Dockerfile</p>
+<pre><code class="txt">
+# --- étape 1 : construire ---
+FROM python:3.12 AS build
+WORKDIR /app
+COPY requirements.txt .                       # d'abord les dépendances (changent rarement)
+RUN python -m venv /venv && /venv/bin/pip install --no-cache-dir -r requirements.txt
+
+# --- étape 2 : exécuter ---
+FROM python:3.12-slim
+COPY --from=build /venv /venv                 # seulement le résultat
+WORKDIR /app
+COPY . .                                      # le code en dernier (change souvent)
+ENV PATH="/venv/bin:$PATH" PORT=8080
+EXPOSE 8080                                   # documentation, aucun effet réseau
+USER 10001                                    # pas de root
+ENTRYPOINT ["gunicorn", "-b", "0.0.0.0:8080"]
+CMD ["app:api"]                               # arguments par défaut, remplaçables
+</code></pre>
+<p>Résultat : 160 Mo au lieu de 1,1 Go, une reconstruction en 5 secondes quand seul le code change, et un conteneur qui ne tourne pas en root.</p>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : CMD, ENTRYPOINT et le Pod</span>
+<p>Dans un Pod, <code>command</code> remplace l'<code>ENTRYPOINT</code> de l'image, et <code>args</code> remplace son <code>CMD</code> :</p>
+<pre><code class="sh">
+$ k run debug --image=registry.cloudpizza.fr/fidelite:1.0 --command -- sleep 3600   # remplace ENTRYPOINT
+$ k run test  --image=registry.cloudpizza.fr/fidelite:1.0 -- app:api_test           # remplace seulement CMD (args)
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-build · dossier /opt/course/1/</div>
+<p>Le fichier <code>/opt/course/1/Dockerfile</code> lance l'application en root et copie le code avant d'installer les dépendances. Modifie-le pour : installer les dépendances avant de copier le code, et exécuter l'application avec l'UID <code>10001</code>.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="txt">
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+COPY . .
+USER 10001
+CMD ["python", "app.py"]
+</code></pre>
+<p>On vérifie en reconstruisant (<code>docker build</code> ou <code>podman build</code>). Le correcteur lit le fichier : l'ordre des instructions et la présence de <code>USER</code> comptent.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>COPY . .</code> avant <code>pip install</code> : le cache est perdu à chaque changement de code.</li>
+<li><code>EXPOSE</code> n'ouvre aucun port : c'est une documentation.</li>
+<li><code>ENV MOT_DE_PASSE=…</code> dans l'image : tout le monde peut le lire (<code>docker history</code>).</li>
+<li><code>command</code> dans un Pod remplace l'<strong>ENTRYPOINT</strong>, pas le CMD.</li>
+<li>Sans <code>.dockerignore</code>, <code>COPY . .</code> embarque <code>.git</code>, les fichiers <code>.env</code>…</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Dépendances avant code, multi-étapes, image de base minimale, <code>USER</code> non root.</li>
+<li>ENTRYPOINT = le programme, CMD = ses arguments par défaut.</li>
+<li>Pod : <code>command</code> ↔ ENTRYPOINT, <code>args</code> ↔ CMD.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les couches et le cache viennent de la <span class="spiral">🔁 KCNA (images et couches)</span>, le non root et les images minimales de la <span class="spiral">🔁 KCSA (construire une image sûre)</span>. Page suivante : construire l'image, la taguer et la pousser.</p></div>
+</main>
+</body>
+</html>

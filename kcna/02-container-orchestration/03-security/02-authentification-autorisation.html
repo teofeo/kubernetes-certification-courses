@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authentification, autorisation, admission · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/03-security/02-authentification-autorisation"></script>
+</head>
+<body>
+<main class="content">
+<h1>Authentification, autorisation, admission</h1>
+<p class="lead">Trois contrôles, toujours dans le même ordre, avant qu'une requête ne soit enregistrée : qui es-tu ? En as-tu le droit ? Ta demande respecte-t-elle les règles ?</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un stagiaire arrive chez CloudPizza. Il doit pouvoir <strong>voir</strong> les Pods de l'application, mais surtout ne rien supprimer. Et Sofia veut <strong>interdire</strong> à tout le monde, même aux admins, de déployer une image qui ne vient pas de <code>registry.cloudpizza.fr</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les trois portes</span>
+<ol>
+<li><strong>Authentification</strong> (<em>authN</em>) : <strong>qui es-tu ?</strong> L'API server vérifie l'identité : certificat client, jeton (token), ou fournisseur d'identité externe via <strong>OIDC</strong>. Échec → <code>401 Unauthorized</code>.</li>
+<li><strong>Autorisation</strong> (<em>authZ</em>) : <strong>as-tu le droit</strong> de faire cette action sur cette ressource ? Le mode principal est <strong>RBAC</strong>. Échec → <code>403 Forbidden</code>.</li>
+<li><strong>Admission</strong> : la requête est-elle <strong>conforme aux règles</strong> du cluster ? Des <strong>contrôleurs d'admission</strong> peuvent la <strong>modifier</strong> (<em>mutating</em>) puis la <strong>valider ou la refuser</strong> (<em>validating</em>).</li>
+</ol>
+<p>Ce n'est qu'après ces trois portes que l'objet est enregistré dans etcd.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Parcours d'une requête dans l'API server">
+  <rect class="gr" x="10" y="70" width="90" height="56" rx="10"/><text class="t tb" x="55" y="96">requête</text><text class="t ts" x="55" y="114">kubectl</text>
+  <rect class="cp" x="130" y="60" width="120" height="76" rx="10"/><text class="t tb" x="190" y="88">① AuthN</text><text class="t ts" x="190" y="108">qui es-tu ?</text><text class="t ts tr" x="190" y="124">sinon 401</text>
+  <rect class="cp" x="275" y="60" width="120" height="76" rx="10"/><text class="t tb" x="335" y="88">② AuthZ</text><text class="t ts" x="335" y="108">RBAC : as-tu le droit ?</text><text class="t ts tr" x="335" y="124">sinon 403</text>
+  <rect class="pu" x="420" y="60" width="140" height="76" rx="10"/><text class="t tb" x="490" y="88">③ Admission</text><text class="t ts" x="490" y="108">mutating, puis</text><text class="t ts" x="490" y="124">validating</text>
+  <rect class="nd" x="590" y="70" width="80" height="56" rx="10"/><text class="t tb" x="630" y="102">etcd</text>
+  <path class="ln" d="M100,98 H126"/><path class="ln" d="M250,98 H271"/><path class="ln" d="M395,98 H416"/><path class="ln" d="M560,98 H586"/>
+  <text class="t ts" x="340" y="175">Une seule porte qui dit non, et la requête s'arrête.</text>
+</svg>
+<figcaption>Authentification → autorisation → admission → stockage.</figcaption>
+</figure>
+
+<h2>Les identités</h2>
+<ul>
+<li><strong>Les utilisateurs humains ne sont pas des objets Kubernetes.</strong> Il n'existe pas de <code>kind: User</code>. Leur identité vient de l'extérieur : certificat signé par l'autorité du cluster, ou fournisseur d'identité (OIDC : Google, Keycloak, Entra ID…).</li>
+<li><strong>Les ServiceAccounts sont des objets Kubernetes</strong> (dans un namespace). Ce sont les identités des <strong>applications</strong> et des Pods qui parlent à l'API.</li>
+<li>Les <strong>groupes</strong> regroupent des identités pour leur donner des droits ensemble.</li>
+</ul>
+
+<h2>Les contrôleurs d'admission</h2>
+<p>Kubernetes en intègre beaucoup : <code>NamespaceLifecycle</code>, <code>LimitRanger</code>, <code>ResourceQuota</code>, <code>PodSecurity</code>… On peut ajouter ses propres règles :</p>
+<ul>
+<li>par des <strong>webhooks</strong> d'admission (mutating ou validating), qui appellent un service externe ;</li>
+<li>par des <strong>moteurs de politiques</strong> : <strong>OPA Gatekeeper</strong> (projet <em>Open Policy Agent</em>, gradué à la CNCF) ou <strong>Kyverno</strong> ;</li>
+<li>par les <strong>ValidatingAdmissionPolicies</strong> natives, écrites en CEL, sans webhook.</li>
+</ul>
+
+<h2>🔍 L'exemple concret : une règle Kyverno</h2>
+<pre><code class="yaml">
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: registre-autorise
+spec:
+  validationFailureAction: Enforce      # refuser (et pas seulement avertir)
+  rules:
+  - name: images-cloudpizza-uniquement
+    match:
+      any:
+      - resources:
+          kinds: ["Pod"]
+    validate:
+      message: "Seules les images de registry.cloudpizza.fr sont autorisées."
+      pattern:
+        spec:
+          containers:
+          - image: "registry.cloudpizza.fr/*"
+</code></pre>
+<pre><code class="sh">
+$ kubectl run test --image=nginx
+Error from server: admission webhook "validate.kyverno.svc" denied the request:
+Seules les images de registry.cloudpizza.fr sont autorisées.
+</code></pre>
+
+<h2>Garder une trace : l'audit</h2>
+<p>L'API server peut enregistrer chaque requête dans un <strong>journal d'audit</strong> : qui a fait quoi, quand, sur quelle ressource. C'est indispensable pour enquêter après un incident.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>401 = pas authentifié. 403 = authentifié, mais pas autorisé.</strong></li>
+<li><strong>Il n'y a pas d'objet User</strong> dans Kubernetes. Les ServiceAccounts, eux, en sont.</li>
+<li>Les contrôleurs <strong>mutating passent avant les validating</strong>, pour que la validation porte sur l'objet final.</li>
+<li>L'admission intervient sur les <strong>créations et modifications</strong>, pas sur les simples lectures.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Ordre : <strong>authentification → autorisation → admission</strong> → etcd.</li>
+<li>Humains = identités externes (certificats, OIDC). Applications = <strong>ServiceAccounts</strong>.</li>
+<li>Autorisation : <strong>RBAC</strong> principalement (aussi les modes Node et Webhook).</li>
+<li>Admission : mutating puis validating. Webhooks, OPA Gatekeeper, Kyverno, ValidatingAdmissionPolicy.</li>
+<li>Les journaux d'<strong>audit</strong> tracent les requêtes.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>C'est l'étape ② du <span class="spiral">🔁 voyage d'un kubectl apply</span>, vue en détail. L'injection du sidecar d'un service mesh est un <strong>mutating webhook</strong> <span class="spiral">🔁 Service mesh</span>. Reste à donner au stagiaire le droit de « voir sans toucher » : c'est le travail de <strong>RBAC</strong>.</p></div>
+</main>
+</body>
+</html>

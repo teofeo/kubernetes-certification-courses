@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surveiller au clavier · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/03-application-observability-and-maintenance/03-cli-monitoring/01-surveiller-au-clavier"></script>
+</head>
+<body>
+<main class="content">
+<h1>Surveiller au clavier</h1>
+<p class="lead">Sans tableau de bord, <code>kubectl</code> suffit pour surveiller : suivre en direct, extraire un champ précis, trier, lire les événements et la consommation.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Pendant le lancement d'une campagne « points doublés », Malik garde un terminal ouvert. Nora : « Tu n'as pas Grafana ? » Malik : « Si. Mais pour savoir en 5 secondes quel Pod a redémarré et pourquoi, rien ne vaut quelques commandes bien choisies. Et à l'examen, il n'y a que ça. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les outils intégrés</span>
+<ul>
+<li><code>-w</code> (watch) : suivre les changements en direct.</li>
+<li><code>-o wide</code>, <code>--show-labels</code>, <code>-L label</code> : plus d'informations en colonnes.</li>
+<li><code>-o jsonpath='{…}'</code> : extraire un champ ; <code>-o custom-columns=NOM:.chemin,…</code> : son propre tableau.</li>
+<li><code>--sort-by=.chemin</code> : trier (par exemple par nombre de redémarrages).</li>
+<li><code>kubectl top</code> : consommation ; <code>kubectl events</code> / <code>get events</code> : ce qui s'est passé ; <code>describe</code> : tout sur un objet.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Quel outil pour quelle question">
+  <rect class="cp" x="10" y="15" width="210" height="56" rx="8"/><text class="t ts" x="115" y="38">Que se passe-t-il maintenant ?</text><text class="t ts tm" x="115" y="57">get -w · top</text>
+  <rect class="nd" x="235" y="15" width="210" height="56" rx="8"/><text class="t ts" x="340" y="38">Que s'est-il passé ?</text><text class="t ts tm" x="340" y="57">events · describe</text>
+  <rect class="pd" x="460" y="15" width="210" height="56" rx="8"/><text class="t ts" x="565" y="38">Quelle valeur précise ?</text><text class="t ts tm" x="565" y="57">jsonpath · custom-columns</text>
+  <rect class="pu" x="120" y="85" width="440" height="50" rx="8"/><text class="t ts" x="340" y="106">Qui est le pire ?</text><text class="t ts tm" x="340" y="124">--sort-by · top --sort-by</text>
+</svg>
+<figcaption>Quatre questions, quatre familles d'options.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k get pods -n fidelite -w
+$ k get pods -n fidelite --sort-by='.status.containerStatuses[0].restartCount'
+$ k get pods -n fidelite -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,RESTARTS:.status.containerStatuses[0].restartCount,IMAGE:.spec.containers[0].image
+$ k get pod fidelite-7d… -n fidelite -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'
+OOMKilled
+$ k get deploy -n fidelite -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.readyReplicas}/{.spec.replicas}{"\n"}{end}'
+$ k events -n fidelite --types=Warning
+$ k get events -n fidelite --sort-by=.lastTimestamp | tail -10
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k get pods -A --field-selector=status.phase!=Running    # tout ce qui ne tourne pas
+$ k get pod x -o json | less                              # trouver le chemin exact d'un champ
+$ watch -n 2 kubectl get pods -n fidelite                 # si watch est installé
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (4 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Écris dans <code>/opt/course/24/pods.txt</code> la liste des Pods du namespace avec, pour chacun, son nom et son node (colonnes <code>NOM</code> et <code>NODE</code>), triée par date de création. Puis écris dans <code>/opt/course/24/warnings.txt</code> les événements de type Warning du namespace.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k get pods -n fidelite --sort-by=.metadata.creationTimestamp \
+    -o custom-columns=NOM:.metadata.name,NODE:.spec.nodeName &gt; /opt/course/24/pods.txt
+$ k get events -n fidelite --field-selector type=Warning &gt; /opt/course/24/warnings.txt
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>jsonpath entre guillemets simples, sinon le shell interprète les accolades et les <code>$</code>.</li>
+<li>Les événements expirent (une heure par défaut) : on lit vite après l'incident.</li>
+<li><code>kubectl top</code> sans metrics-server : « Metrics API not available ».</li>
+<li><code>--sort-by</code> sur un champ absent de certains objets : ordre surprenant.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>-w</code>, <code>-o wide</code>, <code>--show-labels</code>, <code>-L</code>.</li>
+<li><code>-o jsonpath</code>, <code>-o custom-columns</code>, <code>--sort-by</code>, <code>--field-selector</code>.</li>
+<li><code>top</code>, <code>events</code>, <code>describe</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les événements disent ce qui est arrivé au conteneur ; les logs disent ce que l'application en pense. Page suivante.</p></div>
+</main>
+</body>
+</html>

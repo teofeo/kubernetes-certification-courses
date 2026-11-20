@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Consommer des ConfigMaps · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/04-configmaps/02-consommer-des-configmaps"></script>
+</head>
+<body>
+<main class="content">
+<h1>Consommer des ConfigMaps</h1>
+<p class="lead">Une clé en variable, toutes les clés en variables, ou des fichiers dans un dossier : trois façons d'injecter la configuration, avec des comportements différents quand elle change.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p><code>fidelite</code> lit <code>TAUX</code> dans son environnement, et <code>regles.yaml</code> dans <code>/etc/fidelite</code>. Le marketing modifie les règles : 60 secondes plus tard, le fichier a changé dans les Pods. Il modifie <code>TAUX</code> : rien ne bouge. Nora : « Pourquoi la différence ? »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : trois modes d'injection</span>
+<ul>
+<li><strong><code>env[].valueFrom.configMapKeyRef</code></strong> : une clé → une variable (on choisit le nom de la variable).</li>
+<li><strong><code>envFrom[].configMapRef</code></strong> : toutes les clés → variables du même nom (avec un <code>prefix</code> éventuel).</li>
+<li><strong>Volume <code>configMap</code></strong> : chaque clé → un fichier ; <code>items</code> choisit les clés et les noms de fichiers.</li>
+<li>Variables : lues au démarrage, jamais mises à jour. Fichiers : mis à jour automatiquement (sauf <code>subPath</code>).</li>
+<li><code>optional: true</code> : le Pod démarre même si le ConfigMap ou la clé manque.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Trois façons de consommer un ConfigMap">
+  <rect class="cp" x="10" y="55" width="160" height="60" rx="8"/><text class="t tb" x="90" y="80">fidelite-config</text><text class="t ts" x="90" y="98">TAUX, SEUIL, regles</text>
+  <rect class="pd" x="240" y="10" width="260" height="40" rx="6"/><text class="t ts" x="370" y="35">env : TAUX_POINTS ← TAUX</text>
+  <rect class="pd" x="240" y="65" width="260" height="40" rx="6"/><text class="t ts" x="370" y="90">envFrom : TAUX, SEUIL, regles (toutes)</text>
+  <rect class="nd" x="240" y="120" width="260" height="40" rx="6"/><text class="t ts" x="370" y="145">volume : /etc/fidelite/regles</text>
+  <text class="ts" x="515" y="35">lu au démarrage</text><text class="ts" x="515" y="90">lu au démarrage</text><text class="ts tg" x="515" y="145">mis à jour (~1 min)</text>
+  <path class="ln" d="M170,75 L237,32"/><path class="ln" d="M170,85 H237"/><path class="ln" d="M170,95 L237,138"/>
+</svg>
+<figcaption>Pour qu'un changement de variable soit pris en compte : <code>kubectl rollout restart</code>.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+containers:
+- name: fidelite
+  image: registry.cloudpizza.fr/fidelite:1.1
+  env:
+  - name: TAUX_POINTS
+    valueFrom:
+      configMapKeyRef:
+        name: fidelite-config
+        key: TAUX
+  envFrom:
+  - configMapRef:
+      name: fidelite-env
+    prefix: APP_                          # LOG_LEVEL → APP_LOG_LEVEL
+  volumeMounts:
+  - name: regles
+    mountPath: /etc/fidelite
+    readOnly: true
+volumes:
+- name: regles
+  configMap:
+    name: fidelite-config
+    items:
+    - key: regles
+      path: regles.yaml                   # /etc/fidelite/regles.yaml
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k set env deployment/fidelite -n fidelite --from=configmap/fidelite-env              # = envFrom
+$ k set env deployment/fidelite -n fidelite --from=configmap/fidelite-config --keys=TAUX # une clé
+$ k exec deploy/fidelite -n fidelite -- env | grep -E "TAUX|APP_"
+$ k rollout restart deployment/fidelite -n fidelite                                     # relire les variables
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Modifie le Deployment <code>vitrine</code> : la variable <code>MODE</code> doit venir de la clé <code>MODE</code> du ConfigMap <code>fidelite-web</code>, et la clé <code>index.html</code> doit être montée en fichier <code>/usr/share/nginx/html/index.html</code>, sans masquer le reste du dossier.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+      containers:
+      - name: nginx
+        image: nginx:1.27
+        env:
+        - name: MODE
+          valueFrom:
+            configMapKeyRef: { name: fidelite-web, key: MODE }
+        volumeMounts:
+        - name: web
+          mountPath: /usr/share/nginx/html/index.html
+          subPath: index.html               # un seul fichier, sans masquer le dossier
+      volumes:
+      - name: web
+        configMap:
+          name: fidelite-web
+</code></pre>
+<p>Avec <code>subPath</code>, le fichier ne sera plus mis à jour automatiquement : c'est le prix à payer pour ne pas masquer le dossier.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>ConfigMap absent (ou clé absente) sans <code>optional: true</code> : <code>CreateContainerConfigError</code>.</li>
+<li>Monter un ConfigMap sur un dossier existant (<code>/etc</code>) : tout le dossier est masqué.</li>
+<li>Croire qu'une variable se met à jour : il faut redémarrer les Pods.</li>
+<li>ConfigMap dans un autre namespace : introuvable, il doit être dans celui du Pod.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>configMapKeyRef</code> (une clé), <code>envFrom</code> (toutes), volume (fichiers, <code>items</code>, <code>subPath</code>).</li>
+<li>Variables = lues au démarrage ; fichiers = mis à jour (sauf subPath).</li>
+<li><code>kubectl set env --from=configmap/…</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Exactement les mêmes mécanismes servent pour les Secrets (4.6). Avant, une courte page sur le dimensionnement : quelles valeurs mettre dans requests et limits ?</p></div>
+</main>
+</body>
+</html>

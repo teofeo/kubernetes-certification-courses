@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sécuriser le controller manager · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/02-kubernetes-cluster-component-security/03-controller-manager/01-controller-manager"></script>
+</head>
+<body>
+<main class="content">
+<h1>Sécuriser le controller manager</h1>
+<p class="lead">Le controller manager fait tourner des dizaines de controllers qui créent des Pods, gèrent les nodes, signent des certificats… Il détient donc des droits très larges et des <strong>clés sensibles</strong>.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>kube-bench signale : « <code>--use-service-account-credentials</code> n'est pas à true » et « <code>--profiling</code> n'est pas à false ». Jade : « Ça change quoi ? » Inès : « Le premier change la quantité de droits que chaque controller utilise. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : chaque controller avec ses propres droits, et des clés bien gardées</span>
+<ul>
+<li><code>--use-service-account-credentials=true</code> : chaque controller utilise <strong>son propre ServiceAccount</strong> (dans <code>kube-system</code>) avec un rôle RBAC limité, au lieu des droits globaux du controller manager. C'est le <strong>moindre privilège entre controllers</strong>.</li>
+<li><strong>Clés détenues</strong> : la clé privée des ServiceAccounts (<code>--service-account-private-key-file</code>, pour les jetons hérités) et la clé de la <strong>CA du cluster</strong> (<code>--cluster-signing-key-file</code>) pour signer les certificats approuvés (kubelets, CSR). Quiconque vole cette dernière peut <strong>émettre des certificats valides</strong>.</li>
+<li><code>--root-ca-file</code> : la CA distribuée dans les ServiceAccounts pour que les Pods vérifient l'API server.</li>
+<li>Exposition minimale : <code>--bind-address=127.0.0.1</code>, port sécurisé 10257 avec authentification, <code>--profiling=false</code>.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Controllers avec leurs propres ServiceAccounts">
+  <rect class="cp" x="10" y="20" width="310" height="160" rx="12"/><text class="t tb" x="165" y="44">kube-controller-manager</text>
+  <rect class="b" x="25" y="60" width="140" height="34" rx="6"/><text class="t ts" x="95" y="82">deployment-controller</text>
+  <rect class="b" x="170" y="60" width="140" height="34" rx="6"/><text class="t ts" x="240" y="82">job-controller</text>
+  <rect class="b" x="25" y="102" width="140" height="34" rx="6"/><text class="t ts" x="95" y="124">node-controller</text>
+  <rect class="b" x="170" y="102" width="140" height="34" rx="6"/><text class="t ts" x="240" y="124">csr-signer 🔑</text>
+  <text class="t ts" x="165" y="166">10257 · bind 127.0.0.1 · profiling off</text>
+  <rect class="nd" x="380" y="30" width="290" height="140" rx="12"/><text class="t tb tg" x="525" y="54">un ServiceAccount par controller</text>
+  <text class="t ts" x="525" y="80">system:serviceaccount:kube-system:deployment-controller</text>
+  <text class="t ts" x="525" y="100">→ ClusterRole system:controller:deployment-controller</text>
+  <text class="t ts" x="525" y="128">un controller compromis n'a</text><text class="t ts" x="525" y="144">que ses propres droits</text>
+  <path class="ln" d="M320,100 H376"/>
+</svg>
+<figcaption>Avec use-service-account-credentials, le moindre privilège s'applique aussi entre controllers.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+  - command:
+    - kube-controller-manager
+    - --use-service-account-credentials=true      # un SA par controller
+    - --service-account-private-key-file=/etc/kubernetes/pki/sa.key
+    - --root-ca-file=/etc/kubernetes/pki/ca.crt
+    - --cluster-signing-cert-file=/etc/kubernetes/pki/ca.crt
+    - --cluster-signing-key-file=/etc/kubernetes/pki/ca.key   # 🔑 très sensible
+    - --bind-address=127.0.0.1                    # pas exposé sur le réseau
+    - --profiling=false
+    - --kubeconfig=/etc/kubernetes/controller-manager.conf    # fichier en permissions 600
+    - --feature-gates=RotateKubeletServerCertificate=true     # rotation des certificats kubelet
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le controller manager détient la <strong>clé de la CA</strong> pour signer les CSR : un vol permet de fabriquer des identités (même <code>system:masters</code>).</li>
+<li><code>--use-service-account-credentials</code> concerne les <strong>controllers</strong>, pas les Pods applicatifs.</li>
+<li>Le <strong>profiling</strong> (endpoint <code>/debug/pprof</code>) expose des informations internes : à désactiver en production.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>--use-service-account-credentials=true</code> : un ServiceAccount par controller.</li>
+<li>Clés sensibles : clé des ServiceAccounts, clé de la CA (signature des CSR).</li>
+<li><code>--bind-address=127.0.0.1</code>, <code>--profiling=false</code>, kubeconfig en 600.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Le controller manager</span> a été vu en KCNA (boucles de contrôle). La signature des certificats revient en <strong>PKI</strong> (5.5).</p></div>
+</main>
+</body>
+</html>

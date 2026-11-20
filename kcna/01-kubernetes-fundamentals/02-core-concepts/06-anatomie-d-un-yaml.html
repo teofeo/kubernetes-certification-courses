@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anatomie d'un manifeste YAML · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/06-anatomie-d-un-yaml"></script>
+</head>
+<body>
+<main class="content">
+<h1>Anatomie d'un manifeste YAML</h1>
+<p class="lead">Tous les objets Kubernetes, du plus simple au plus exotique, ont la même carte d'identité en quatre parties.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik ouvre son premier fichier Kubernetes. Il voit des <code>apiVersion</code>, <code>kind</code>, <code>metadata</code>… « Je dois apprendre une syntaxe différente par objet ? » Bonne nouvelle : non. La structure est toujours la même.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>manifeste</strong> est un fichier (en YAML, ou en JSON) qui décrit un <strong>objet de l'API Kubernetes</strong>. Il a toujours ces champs de premier niveau :</p>
+<div class="table-wrap"><table>
+<tr><th>Champ</th><th>Rôle</th><th>Exemple</th></tr>
+<tr><td><code>apiVersion</code></td><td>Le <strong>groupe d'API</strong> et sa version</td><td><code>v1</code>, <code>apps/v1</code>, <code>batch/v1</code></td></tr>
+<tr><td><code>kind</code></td><td>Le <strong>type</strong> d'objet</td><td><code>Pod</code>, <code>Deployment</code>, <code>Service</code></td></tr>
+<tr><td><code>metadata</code></td><td>L'<strong>identité</strong> de l'objet</td><td><code>name</code>, <code>namespace</code>, <code>labels</code>, <code>annotations</code></td></tr>
+<tr><td><code>spec</code></td><td>L'<strong>état désiré</strong></td><td>Différent pour chaque <code>kind</code></td></tr>
+<tr><td><code>status</code></td><td>L'<strong>état observé</strong> (rempli par Kubernetes)</td><td>On ne l'écrit jamais</td></tr>
+</table></div>
+</div>
+
+<h2>🔍 L'exemple concret : le Pod le plus simple</h2>
+<p class="code-label">pod-commandes.yaml</p>
+<pre><code class="yaml">
+apiVersion: v1                 # groupe « core » (vide), version v1
+kind: Pod                      # le type d'objet
+metadata:
+  name: commandes              # nom unique dans son namespace
+  namespace: cloudpizza        # le « dossier » où ranger l'objet
+  labels:                      # étiquettes clé/valeur pour retrouver l'objet
+    app: commandes
+    equipe: back
+spec:                          # ce que je veux
+  containers:
+  - name: api                  # nom du conteneur dans le Pod
+    image: registry.cloudpizza.fr/commandes:1.1
+    ports:
+    - containerPort: 8080
+</code></pre>
+
+<h2>Les groupes d'API</h2>
+<p>L'API Kubernetes est rangée en <strong>groupes</strong>, chacun avec ses versions :</p>
+<ul>
+<li><strong>core</strong> (noté simplement <code>v1</code>) : <code>Pod</code>, <code>Service</code>, <code>ConfigMap</code>, <code>Secret</code>, <code>Namespace</code>, <code>Node</code>, <code>PersistentVolume</code>…</li>
+<li><code>apps/v1</code> : <code>Deployment</code>, <code>ReplicaSet</code>, <code>StatefulSet</code>, <code>DaemonSet</code>.</li>
+<li><code>batch/v1</code> : <code>Job</code>, <code>CronJob</code>.</li>
+<li><code>networking.k8s.io/v1</code> : <code>Ingress</code>, <code>NetworkPolicy</code>.</li>
+<li><code>rbac.authorization.k8s.io/v1</code> : <code>Role</code>, <code>RoleBinding</code>…</li>
+</ul>
+<p>Les versions suivent une maturité : <code>v1alpha1</code> (expérimental, désactivé par défaut) → <code>v1beta1</code> (testé, peut encore changer) → <code>v1</code> (stable, dit <em>GA</em>).</p>
+
+<h2>Explorer l'API sans quitter le terminal</h2>
+<pre><code class="sh">
+$ kubectl api-resources                 # liste tous les types d'objets connus du cluster
+NAME          SHORTNAMES   APIVERSION   NAMESPACED   KIND
+pods          po           v1           true         Pod
+services      svc          v1           true         Service
+deployments   deploy       apps/v1      true         Deployment
+nodes         no           v1           false        Node        # un Node n'est dans aucun namespace
+
+$ kubectl explain deployment.spec.replicas   # la documentation d'un champ
+FIELD: replicas &lt;integer&gt;
+    Number of desired pods. Defaults to 1.
+</code></pre>
+
+<h2>Étendre l'API : CRD et operators</h2>
+<p>L'API est <strong>extensible</strong>. Une <strong>CustomResourceDefinition (CRD)</strong> ajoute un nouveau <code>kind</code>, par exemple <code>PostgresCluster</code>. Associée à un controller qui sait gérer ce type, elle forme un <strong>operator</strong> : un « robot administrateur » qui encode le savoir-faire humain (sauvegarder, mettre à jour, basculer en cas de panne).</p>
+<pre><code class="yaml">
+apiVersion: postgres.example.com/v1     # un groupe d'API ajouté par une CRD
+kind: PostgresCluster                   # un type qui n'existe pas dans Kubernetes de base
+metadata:
+  name: base-commandes
+spec:
+  instances: 3                          # l'operator se charge de créer 3 instances, la réplication…
+  backup:
+    schedule: "0 3 * * *"
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong><code>apiVersion: v1</code> n'est pas « la version 1 de Kubernetes »</strong> : c'est le groupe core en version stable.</li>
+<li><strong>Le Deployment est dans <code>apps/v1</code>, pas dans <code>v1</code>.</strong> Une erreur de groupe et l'objet est refusé.</li>
+<li>Le YAML est sensible à l'<strong>indentation</strong> (des espaces, jamais de tabulations).</li>
+<li>Certains objets ne sont dans <strong>aucun namespace</strong> : <code>Node</code>, <code>PersistentVolume</code>, <code>Namespace</code>, <code>ClusterRole</code>…</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Toujours : <code>apiVersion</code>, <code>kind</code>, <code>metadata</code>, <code>spec</code> (+ <code>status</code> rempli par le cluster).</li>
+<li>Groupes clés : core <code>v1</code>, <code>apps/v1</code>, <code>batch/v1</code>, <code>networking.k8s.io/v1</code>.</li>
+<li>Maturité : alpha → beta → GA (stable).</li>
+<li><code>kubectl api-resources</code> et <code>kubectl explain</code> pour explorer.</li>
+<li><strong>CRD</strong> = nouveau type d'objet. <strong>Operator</strong> = CRD + controller qui automatise une application.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>On vient d'écrire un Pod. Mais qu'est-ce qu'un Pod exactement, et pourquoi pas juste un conteneur ? C'est la page suivante. Les <code>labels</code> du <code>metadata</code> auront leur page en <span class="spiral">🔁 Administration</span> : ils sont la colle de tout Kubernetes.</p></div>
+</main>
+</body>
+</html>

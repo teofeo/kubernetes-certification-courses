@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kubectl, la télécommande · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/03-administration/01-kubectl"></script>
+</head>
+<body>
+<main class="content">
+<h1>kubectl, la télécommande</h1>
+<p class="lead">L'outil en ligne de commande qui parle à l'API server. Sa grammaire est très régulière : une fois comprise, tu sais deviner les commandes.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Jade passe désormais ses journées dans le terminal. Elle veut une méthode pour ne plus chercher chaque commande sur Internet.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p><code>kubectl</code> (prononcé « kube-control » ou « kube-cuttle ») est un <strong>client de l'API</strong> : il transforme tes commandes en requêtes HTTPS vers l'API server. Il ne parle <strong>jamais directement</strong> aux nodes ni à etcd.</p>
+<p>Sa grammaire : <code>kubectl &lt;verbe&gt; &lt;type&gt; [&lt;nom&gt;] [options]</code></p>
+</div>
+
+<h2>Les verbes essentiels</h2>
+<div class="table-wrap"><table>
+<tr><th>Verbe</th><th>Ce qu'il fait</th><th>Exemple</th></tr>
+<tr><td><code>get</code></td><td>Lister des objets (résumé)</td><td><code>kubectl get pods</code></td></tr>
+<tr><td><code>describe</code></td><td>Détail lisible d'un objet, <strong>avec ses events</strong></td><td><code>kubectl describe pod commandes-x7k2</code></td></tr>
+<tr><td><code>apply</code></td><td>Créer ou mettre à jour depuis un fichier (déclaratif)</td><td><code>kubectl apply -f app.yaml</code></td></tr>
+<tr><td><code>create</code></td><td>Créer (impératif), échoue si l'objet existe</td><td><code>kubectl create namespace test</code></td></tr>
+<tr><td><code>delete</code></td><td>Supprimer</td><td><code>kubectl delete -f app.yaml</code></td></tr>
+<tr><td><code>edit</code></td><td>Modifier un objet en direct dans un éditeur</td><td><code>kubectl edit deploy commandes</code></td></tr>
+<tr><td><code>logs</code></td><td>Afficher les logs d'un conteneur</td><td><code>kubectl logs commandes-x7k2</code></td></tr>
+<tr><td><code>exec</code></td><td>Exécuter une commande dans un conteneur</td><td><code>kubectl exec -it commandes-x7k2 -- sh</code></td></tr>
+<tr><td><code>scale</code>, <code>rollout</code></td><td>Mettre à l'échelle, gérer les mises à jour</td><td><code>kubectl rollout undo deploy/commandes</code></td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl get deploy -n cloudpizza             # « deploy » est un nom court de deployments
+NAME        READY   UP-TO-DATE   AVAILABLE   AGE
+commandes   3/3     3            3           5d
+front       2/2     2            2           5d
+
+$ kubectl get pods -o wide                     # -o wide : plus de colonnes (IP, node)
+$ kubectl get pod commandes-x7k2 -o yaml       # -o yaml : l'objet complet, spec ET status
+
+$ kubectl get pods -A                          # -A : dans tous les namespaces
+
+# Générer un YAML sans rien créer : très pratique pour démarrer un fichier
+$ kubectl create deployment front --image=registry.cloudpizza.fr/front:3.0 \
+    --replicas=2 --dry-run=client -o yaml > front.yaml
+</code></pre>
+
+<h2>Impératif ou déclaratif avec kubectl ?</h2>
+<ul>
+<li><strong>Commandes impératives</strong> (<code>create</code>, <code>scale</code>, <code>set image</code>, <code>edit</code>) : rapides pour tester ou dépanner, mais rien n'est gardé dans un fichier.</li>
+<li><strong>Déclaratif</strong> (<code>apply -f</code>) : la méthode recommandée en équipe. Les fichiers vont dans Git.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong><code>get</code> ≠ <code>describe</code></strong> : <code>get</code> liste, <code>describe</code> détaille et montre les <strong>events</strong> (indispensable pour dépanner).</li>
+<li><strong><code>create</code> échoue si l'objet existe déjà, <code>apply</code> le met à jour.</strong></li>
+<li>Sans <code>-n</code>, kubectl travaille dans le namespace <strong>du contexte courant</strong> (souvent <code>default</code>). C'est l'erreur n° 1 : « mon Pod a disparu ! »</li>
+<li>Le <code>--</code> dans <code>kubectl exec -it pod -- sh</code> sépare les options de kubectl de la commande à lancer.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>kubectl est un <strong>client de l'API server</strong>, rien de plus.</li>
+<li>Grammaire : <code>kubectl verbe type nom options</code>.</li>
+<li><code>get</code> / <code>describe</code> / <code>apply</code> / <code>delete</code> / <code>logs</code> / <code>exec</code>.</li>
+<li>Formats de sortie : <code>-o wide</code>, <code>-o yaml</code>, <code>-o json</code>. Tous les namespaces : <code>-A</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Comment kubectl sait-il <strong>à quel cluster</strong> parler et <strong>avec quels identifiants</strong> ? Grâce au fichier <strong>kubeconfig</strong>, page suivante. Les commandes <code>logs</code>, <code>describe</code> et <code>exec</code> seront tes meilleures amies en <span class="spiral">🔁 Troubleshooting</span> et <span class="spiral">🔁 Debugging</span>. En CKAD et CKA, l'examen est pratique : tu les taperas pour de vrai.</p></div>
+</main>
+</body>
+</html>

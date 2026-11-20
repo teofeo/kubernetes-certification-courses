@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le rolling update en détail · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/02-rolling-updates/01-le-rolling-update-en-detail"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le rolling update en détail</h1>
+<p class="lead">Deux nombres pilotent le remplacement progressif : <code>maxSurge</code> (combien de Pods en plus) et <code>maxUnavailable</code> (combien en moins). Les probes décident quand un nouveau Pod compte comme disponible.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La 1.1 de <code>fidelite</code> part en production pendant le service du midi. Sofia : « Je ne veux jamais moins de 4 Pods prêts. » Jade : « Et on a de la place pour 2 Pods de plus, pas davantage. » Malik traduit : <code>maxUnavailable: 0</code>, <code>maxSurge: 2</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : plus et moins, en nombre ou en pourcentage</span>
+<ul>
+<li><code>maxSurge</code> : Pods au-delà de <code>replicas</code> pendant la mise à jour (défaut 25 %, arrondi au supérieur).</li>
+<li><code>maxUnavailable</code> : Pods en dessous de <code>replicas</code> (défaut 25 %, arrondi à l'inférieur). Les deux ne peuvent pas valoir 0 en même temps.</li>
+<li>Un nouveau Pod est « disponible » quand il est Ready depuis <code>minReadySeconds</code> (0 par défaut).</li>
+<li><code>progressDeadlineSeconds</code> (600 s par défaut) : au-delà, le rollout est marqué en échec (<code>ProgressDeadlineExceeded</code>), sans retour arrière automatique.</li>
+<li>Stratégie <code>Recreate</code> : tout arrêter, puis tout recréer (coupure).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma : 4 réplicas, maxSurge 1, maxUnavailable 0</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Étapes d'un rolling update">
+  <text class="ts" x="10" y="30">étape 1</text><rect class="pd" x="80" y="15" width="40" height="24" rx="4"/><rect class="pd" x="125" y="15" width="40" height="24" rx="4"/><rect class="pd" x="170" y="15" width="40" height="24" rx="4"/><rect class="pd" x="215" y="15" width="40" height="24" rx="4"/><rect class="nd" x="270" y="15" width="40" height="24" rx="4" style="stroke-dasharray:4 3"/><text class="ts" x="330" y="32">+1 nouveau (surge)</text>
+  <text class="ts" x="10" y="72">étape 2</text><rect class="pd" x="80" y="57" width="40" height="24" rx="4"/><rect class="pd" x="125" y="57" width="40" height="24" rx="4"/><rect class="pd" x="170" y="57" width="40" height="24" rx="4"/><rect class="gr" x="215" y="57" width="40" height="24" rx="4"/><rect class="nd" x="270" y="57" width="40" height="24" rx="4"/><text class="ts" x="330" y="74">nouveau Ready → un ancien s'arrête</text>
+  <text class="ts" x="10" y="114">…</text><rect class="nd" x="80" y="99" width="40" height="24" rx="4"/><rect class="nd" x="125" y="99" width="40" height="24" rx="4"/><rect class="nd" x="170" y="99" width="40" height="24" rx="4"/><rect class="nd" x="215" y="99" width="40" height="24" rx="4"/><text class="ts" x="330" y="116">4 nouveaux, jamais moins de 4 prêts</text>
+  <rect class="pd" x="80" y="140" width="20" height="14" rx="3"/><text class="ts" x="106" y="152">ancienne version</text><rect class="nd" x="230" y="140" width="20" height="14" rx="3"/><text class="ts" x="256" y="152">nouvelle version</text>
+</svg>
+<figcaption>Avec maxUnavailable: 0, un ancien Pod ne s'arrête que quand un nouveau est prêt.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+spec:
+  replicas: 4
+  minReadySeconds: 10                 # prêt depuis 10 s avant de compter comme disponible
+  progressDeadlineSeconds: 300
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 2
+      maxUnavailable: 0
+</code></pre>
+<pre><code class="sh">
+$ k set image deploy/fidelite fidelite=registry.cloudpizza.fr/fidelite:1.1 -n fidelite
+$ k rollout status deploy/fidelite -n fidelite
+Waiting for deployment "fidelite" rollout to finish: 2 out of 4 new replicas have been updated...
+deployment "fidelite" successfully rolled out
+$ k get rs -l app=fidelite -n fidelite       # l'ancien ReplicaSet descend à 0
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k patch deploy fidelite -n fidelite -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":2,"maxUnavailable":0}}}}'
+$ k explain deployment.spec.strategy.rollingUpdate
+$ k get deploy fidelite -n fidelite -w        # suivre READY / UP-TO-DATE / AVAILABLE
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Configure le Deployment <code>campagnes</code> pour que, pendant une mise à jour, il y ait au plus 1 Pod en plus et au plus 1 Pod indisponible. Puis passe son image à <code>registry.cloudpizza.fr/campagnes:1.4</code> et attends la fin.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k patch deploy campagnes -n fidelite -p '{"spec":{"strategy":{"type":"RollingUpdate","rollingUpdate":{"maxSurge":1,"maxUnavailable":1}}}}'
+$ k get deploy campagnes -n fidelite -o jsonpath='{.spec.template.spec.containers[*].name}'   # nom du conteneur
+$ k set image deploy/campagnes campagnes=registry.cloudpizza.fr/campagnes:1.4 -n fidelite
+$ k rollout status deploy/campagnes -n fidelite
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>maxSurge: 0</code> et <code>maxUnavailable: 0</code> : refusé, le rollout ne pourrait jamais avancer.</li>
+<li>Sans readinessProbe, un Pod est « prêt » dès son démarrage, même si l'application ne répond pas encore.</li>
+<li><code>ProgressDeadlineExceeded</code> ne revient pas en arrière tout seul : c'est à toi de faire <code>rollout undo</code>.</li>
+<li>Passer à <code>Recreate</code> sans retirer le bloc <code>rollingUpdate</code> : refusé.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>maxSurge (en plus), maxUnavailable (en moins) : 25 % par défaut.</li>
+<li>minReadySeconds, progressDeadlineSeconds.</li>
+<li><code>rollout status</code> pour suivre.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>L'enquête « Le rollout qui ne finit jamais » (<span class="spiral">🔁 KCNA</span>) montre une readinessProbe qui bloque une mauvaise version. Page suivante : l'historique et le retour arrière.</p></div>
+</main>
+</body>
+</html>

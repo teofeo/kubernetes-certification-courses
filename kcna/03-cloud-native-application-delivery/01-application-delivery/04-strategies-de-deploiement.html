@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stratégies de déploiement · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/01-application-delivery/04-strategies-de-deploiement"></script>
+</head>
+<body>
+<main class="content">
+<h1>Stratégies de déploiement</h1>
+<p class="lead">Remplacer une version par une autre, c'est prendre un risque. Chaque stratégie arbitre entre la simplicité, le coût et la taille du risque.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La version 2.0 du <code>paiement</code> change le fournisseur bancaire. Si elle a un bug, CloudPizza ne peut plus encaisser. Sofia veut d'abord l'essayer sur <strong>5 % des clients</strong>, puis élargir si tout va bien. Pour le <code>front</code>, en revanche, un simple remplacement progressif suffit.</p>
+</div>
+
+<h2>🗺️ Le schéma : les quatre grandes stratégies</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 300" role="img" aria-label="Recreate, rolling, blue-green et canary">
+  <text class="tb" x="20" y="30">Recreate</text>
+  <rect class="gr" x="160" y="14" width="90" height="26" rx="5"/><text class="t ts" x="205" y="32">v1 v1 v1</text>
+  <rect class="rd" x="270" y="14" width="90" height="26" rx="5"/><text class="t ts tr" x="315" y="32">coupure</text>
+  <rect class="nd" x="380" y="14" width="90" height="26" rx="5"/><text class="t ts" x="425" y="32">v2 v2 v2</text>
+  <text class="ts" x="490" y="32">simple, mais interruption</text>
+  <text class="tb" x="20" y="100">Rolling update</text>
+  <rect class="gr" x="160" y="84" width="90" height="26" rx="5"/><text class="t ts" x="205" y="102">v1 v1 v1</text>
+  <rect class="pd" x="270" y="84" width="90" height="26" rx="5"/><text class="t ts" x="315" y="102">v1 v1 v2</text>
+  <rect class="nd" x="380" y="84" width="90" height="26" rx="5"/><text class="t ts" x="425" y="102">v2 v2 v2</text>
+  <text class="ts" x="490" y="102">défaut de Kubernetes</text>
+  <text class="tb" x="20" y="170">Blue / Green</text>
+  <rect class="cp" x="160" y="150" width="90" height="36" rx="5"/><text class="t ts" x="205" y="172">blue v1 ⬅ 100 %</text>
+  <rect class="nd" x="270" y="150" width="90" height="36" rx="5"/><text class="t ts" x="315" y="172">green v2</text>
+  <path class="ln" d="M365,168 H376"/><text class="t ts" x="425" y="172">bascule d'un coup</text>
+  <text class="ts" x="490" y="172">retour instantané, coût ×2</text>
+  <text class="tb" x="20" y="240">Canary</text>
+  <rect class="gr" x="160" y="222" width="140" height="30" rx="5"/><text class="t ts" x="230" y="242">v1 · 95 % du trafic</text>
+  <rect class="pd" x="310" y="222" width="70" height="30" rx="5"/><text class="t ts" x="345" y="242">v2 · 5 %</text>
+  <text class="t ts" x="430" y="242">→ 25 % → 100 %</text>
+  <text class="ts" x="490" y="270">risque limité, mesures nécessaires</text>
+</svg>
+<figcaption>Plus la stratégie est prudente, plus elle demande d'outillage et de mesures.</figcaption>
+</figure>
+
+<h2>Les stratégies en détail</h2>
+<div class="table-wrap"><table>
+<tr><th>Stratégie</th><th>Principe</th><th>Avantages</th><th>Inconvénients</th></tr>
+<tr><td><strong>Recreate</strong></td><td>Arrêter tout v1, puis démarrer v2</td><td>Simple, jamais deux versions en même temps</td><td>Coupure de service</td></tr>
+<tr><td><strong>Rolling update</strong></td><td>Remplacer les Pods petit à petit</td><td>Sans coupure, natif dans le Deployment</td><td>v1 et v2 coexistent un moment ; retour arrière progressif</td></tr>
+<tr><td><strong>Blue/Green</strong></td><td>Deux environnements complets ; on bascule tout le trafic d'un coup</td><td>Tests sur v2 avant bascule, retour arrière instantané</td><td>Double les ressources pendant la bascule</td></tr>
+<tr><td><strong>Canary</strong></td><td>Envoyer une petite part du trafic à v2, observer, puis augmenter</td><td>Risque limité à quelques utilisateurs</td><td>Demande du routage fin et des métriques fiables</td></tr>
+<tr><td><strong>A/B testing</strong></td><td>Router selon l'utilisateur (pays, en-tête…) pour comparer deux variantes</td><td>Mesure de l'impact métier</td><td>Objectif produit plus que technique</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : un canary avec Argo Rollouts</h2>
+<pre><code class="yaml">
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout                        # remplace le Deployment pour gérer des stratégies avancées
+metadata:
+  name: paiement
+spec:
+  replicas: 10
+  strategy:
+    canary:
+      steps:
+      - setWeight: 5                 # 5 % du trafic vers la v2
+      - pause: { duration: 15m }     # on observe les métriques (erreurs, latence)
+      - setWeight: 25
+      - pause: { duration: 15m }
+      - setWeight: 100               # tout va bien : on termine
+  # (selector et template identiques à un Deployment)
+</code></pre>
+<p>Si le taux d'erreurs grimpe pendant une pause, l'outil peut <strong>annuler automatiquement</strong> le déploiement. On parle de <em>progressive delivery</em>. Outils : <strong>Argo Rollouts</strong>, <strong>Flagger</strong> (Flux), et la Gateway API ou un service mesh pour la répartition du trafic.</p>
+<p>Autre outil complémentaire : les <strong>feature flags</strong> (OpenFeature, projet CNCF). Le code de la nouvelle fonction est déployé mais <strong>désactivé</strong>, et on l'active ensuite à la demande, sans redéployer.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Le Deployment ne fait nativement que RollingUpdate et Recreate.</strong> Blue/green et canary demandent des outils en plus (ou des manipulations de Services et de labels).</li>
+<li><strong>Blue/green = bascule totale d'un coup. Canary = bascule progressive par pourcentage.</strong></li>
+<li>Un canary sans <strong>métriques</strong> pour juger de la santé de la v2 n'apporte rien.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Recreate</strong> : coupure. <strong>Rolling</strong> : progressif, par défaut. <strong>Blue/Green</strong> : deux environnements, bascule et retour instantanés. <strong>Canary</strong> : petit pourcentage d'abord.</li>
+<li>Progressive delivery : Argo Rollouts, Flagger, avec analyse automatique des métriques.</li>
+<li>Feature flags : découpler le déploiement de l'activation.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as vu le rolling update <span class="spiral">🔁 Deployment</span> et la répartition 90/10 dans une HTTPRoute <span class="spiral">🔁 Gateway API</span>. Les métriques qui jugent un canary arrivent en <span class="spiral">🔁 Observability</span>. Et quand la v2 se comporte mal sans planter, il faut enquêter <em>dans</em> l'application : c'est le <strong>Debugging</strong>.</p></div>
+</main>
+</body>
+</html>

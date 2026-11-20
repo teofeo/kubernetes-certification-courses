@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>exec, logs et port-forward · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/03-cloud-native-application-delivery/02-debugging/01-exec-logs-port-forward"></script>
+</head>
+<body>
+<main class="content">
+<h1>exec, logs et port-forward</h1>
+<p class="lead">Le Pod tourne, Kubernetes est content… mais l'application répond mal. Il faut aller voir de près : écouter ce qu'elle dit, entrer dedans, lui parler directement.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Depuis la version 1.4, l'API <code>commandes</code> renvoie parfois des prix faux. Rien ne plante : pas de CrashLoopBackOff, pas d'OOMKilled, tous les Pods sont <code>Running</code> et <code>Ready</code>. Malik doit comprendre ce qui se passe <strong>à l'intérieur</strong> de l'application.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : troubleshooting ou debugging ?</span>
+<ul>
+<li>Le <strong>troubleshooting</strong> (domaine 2) se concentre sur les <strong>objets du cluster</strong> : le Pod est-il placé, l'image tirée, le Service branché ?</li>
+<li>Le <strong>debugging</strong> se concentre sur l'<strong>application</strong> : que fait-elle, avec quelle configuration, que voit-elle du réseau ?</li>
+</ul>
+<p>Trois outils de base :</p>
+<ul>
+<li><code>kubectl logs</code> : <strong>écouter</strong> ce que l'application raconte.</li>
+<li><code>kubectl exec</code> : <strong>entrer</strong> dans le conteneur pour lancer des commandes.</li>
+<li><code>kubectl port-forward</code> : ouvrir un <strong>tunnel</strong> entre ton poste et un Pod (ou un Service), pour lui parler directement sans rien exposer.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma : le tunnel port-forward</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="kubectl port-forward">
+  <rect class="gr" x="20" y="60" width="170" height="70" rx="10"/><text class="t tb" x="105" y="88">💻 poste de Malik</text><text class="t ts tm" x="105" y="110">localhost:8080</text>
+  <rect class="cp" x="255" y="60" width="160" height="70" rx="10"/><text class="t tb" x="335" y="88">API server</text><text class="t ts" x="335" y="110">tunnel sécurisé</text>
+  <rect class="pd" x="480" y="60" width="180" height="70" rx="10"/><text class="t tb" x="570" y="88">Pod commandes</text><text class="t ts tm" x="570" y="110">:8080</text>
+  <path class="ln" d="M190,95 H251"/><path class="ln" d="M415,95 H476"/>
+  <text class="t ts" x="340" y="165">Aucun Service, aucun Ingress, rien d'exposé sur Internet.</text>
+</svg>
+<figcaption>Le tunnel passe par l'API server et le kubelet. Il ne dure que le temps de la commande.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+# 1. Écouter : suivre les logs de tous les Pods du service, en direct
+$ kubectl logs -l app=commandes -f --tail=20 --timestamps
+2026-11-19T19:02:11Z WARN prix calculé avec la remise 'match' expirée
+
+# 2. Entrer : vérifier la configuration réellement vue par l'application
+$ kubectl exec -it commandes-5d8f7-xk2p9 -- sh
+/app $ env | grep REMISE
+REMISE_MATCH_FIN=2026-10-31            # 🎯 la date de fin n'a pas été mise à jour
+/app $ cat /etc/commandes/tarifs.yaml  # un fichier monté depuis un ConfigMap
+/app $ exit
+
+# 3. Parler directement : tester l'API depuis son poste, sans passer par l'Ingress
+$ kubectl port-forward deploy/commandes 8080:8080
+Forwarding from 127.0.0.1:8080 -> 8080
+# dans un autre terminal :
+$ curl http://localhost:8080/api/v1/prix?pizza=reine
+{"prix": 9.90, "remise": "match"}
+
+# Bonus : copier un fichier depuis (ou vers) un conteneur
+$ kubectl cp commandes-5d8f7-xk2p9:/tmp/dump.json ./dump.json
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong><code>exec</code> ne marche pas si l'image n'a pas de shell</strong> (images <em>distroless</em> ou <em>scratch</em>). Solution : <code>kubectl debug</code>, page suivante.</li>
+<li><strong>Modifier un fichier via <code>exec</code> n'est pas une correction</strong> : le changement disparaîtra au prochain redémarrage. La vraie correction passe par l'image ou la configuration (et donc Git).</li>
+<li><code>port-forward</code> est un outil de <strong>debug</strong>, pas un moyen d'exposer une application.</li>
+<li>Le droit <code>pods/exec</code> est sensible : il donne accès à l'intérieur des conteneurs. RBAC doit le restreindre.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Debugging = l'<strong>application</strong>. Troubleshooting = les <strong>objets du cluster</strong>.</li>
+<li><code>logs</code> (<code>-f</code>, <code>-l</code>, <code>--previous</code>), <code>exec -it … -- sh</code>, <code>port-forward</code>, <code>cp</code>.</li>
+<li><code>port-forward</code> crée un tunnel temporaire via l'API server, sans rien exposer.</li>
+<li>Les modifications faites via <code>exec</code> sont éphémères.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as déjà vu <code>logs</code> et <code>exec</code> <span class="spiral">🔁 kubectl</span> et <span class="spiral">🔁 describe, events et logs</span>. Les droits <code>pods/exec</code> se gèrent avec <span class="spiral">🔁 RBAC</span>. Et quand il n'y a pas de shell dans l'image ? On apporte ses propres outils : <strong>kubectl debug</strong>.</p></div>
+</main>
+</body>
+</html>

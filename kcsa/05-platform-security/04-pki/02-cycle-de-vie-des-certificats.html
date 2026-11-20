@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le cycle de vie des certificats · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/04-pki/02-cycle-de-vie-des-certificats"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le cycle de vie des certificats</h1>
+<p class="lead">Un certificat naît (demande, signature), vit (utilisation, rotation) et meurt (expiration). Kubernetes ne sait <strong>pas révoquer</strong> un certificat : tout repose donc sur des durées courtes et une rotation automatique.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un lundi matin, plus rien ne répond : les certificats du control plane installé il y a un an ont expiré. Jade : « Personne n'avait noté la date. » Inès : « Et le certificat admin de l'ancien stagiaire, lui, est encore valable neuf mois. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : demander, signer, renouveler</span>
+<ul>
+<li><strong>API CertificateSigningRequest</strong> (<code>certificates.k8s.io/v1</code>) : on soumet une demande (CSR), un humain ou un contrôleur l'<strong>approuve</strong>, le controller manager la <strong>signe</strong>. Le <code>signerName</code> précise l'usage (<code>kubernetes.io/kube-apiserver-client</code>, <code>kubernetes.io/kubelet-serving</code>…).</li>
+<li><strong>Rotation des kubelets</strong> : <code>rotateCertificates</code> et <code>serverTLSBootstrap</code> renouvellent automatiquement leurs certificats.</li>
+<li><strong>kubeadm</strong> : certificats des composants valables <strong>1 an</strong> (renouvelés à chaque mise à jour de version), CA valables <strong>10 ans</strong>. <code>kubeadm certs check-expiration</code> et <code>kubeadm certs renew</code>.</li>
+<li><strong>cert-manager</strong> (projet CNCF) : émet et renouvelle automatiquement les certificats des applications (Ingress, webhooks, mTLS), depuis Let's Encrypt, Vault, une CA interne…</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="Cycle de vie d'un certificat via l'API CSR">
+  <rect class="gr" x="10" y="70" width="120" height="56" rx="10"/><text class="t tb" x="70" y="94">① clé + CSR</text><text class="t ts" x="70" y="112">openssl</text>
+  <rect class="b" x="160" y="70" width="130" height="56" rx="10"/><text class="t tb" x="225" y="94">② objet CSR</text><text class="t ts" x="225" y="112">Pending</text>
+  <rect class="pu" x="320" y="70" width="120" height="56" rx="10"/><text class="t tb" x="380" y="94">③ approve</text><text class="t ts" x="380" y="112">humain / contrôleur</text>
+  <rect class="cp" x="470" y="70" width="90" height="56" rx="10"/><text class="t tb" x="515" y="94">④ signe</text><text class="t ts" x="515" y="112">CA</text>
+  <rect class="nd" x="590" y="70" width="80" height="56" rx="10"/><text class="t tb" x="630" y="94">⑤ cert</text><text class="t ts" x="630" y="112">durée</text>
+  <path class="ln" d="M130,98 H156"/><path class="ln" d="M290,98 H316"/><path class="ln" d="M440,98 H466"/><path class="ln" d="M560,98 H586"/>
+  <path class="lnd" d="M630,126 C630,170 70,170 70,130"/><text class="t ts" x="340" y="180">⑥ avant expiration : renouveler (rotation automatique)</text>
+</svg>
+<figcaption>Pas de révocation : la sécurité vient de durées courtes et de renouvellements fréquents.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubeadm certs check-expiration
+CERTIFICATE                EXPIRES                  RESIDUAL TIME   CERTIFICATE AUTHORITY
+admin.conf                 Mar 02, 2027 09:12 UTC   102d            ca
+apiserver                  Mar 02, 2027 09:12 UTC   102d            ca
+apiserver-etcd-client      Mar 02, 2027 09:12 UTC   102d            etcd-ca
+CERTIFICATE AUTHORITY   EXPIRES                  RESIDUAL TIME
+ca                      Feb 28, 2036 09:12 UTC   9y
+
+$ kubectl get csr
+NAME        SIGNERNAME                            REQUESTOR   CONDITION
+stagiaire   kubernetes.io/kube-apiserver-client   jade        Pending
+$ kubectl certificate approve stagiaire     # à n'approuver qu'après vérification du sujet (CN/O) !
+</code></pre>
+<pre><code class="yaml">
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: stagiaire
+spec:
+  request: LS0tLS1CRUdJTi…                     # CSR encodée en base64
+  signerName: kubernetes.io/kube-apiserver-client
+  expirationSeconds: 86400                     # 24 h seulement
+  usages: ["client auth"]
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Pas de révocation</strong> (pas de CRL ni d'OCSP pour les certificats clients) : un certificat compromis reste valide jusqu'à expiration ; seule une rotation de la CA l'invalide.</li>
+<li>Le droit d'<strong>approuver</strong> des CSR permet de créer des identités : vérifier le sujet demandé (un CSR avec <code>O=system:masters</code> serait catastrophique).</li>
+<li>Un certificat expiré du control plane = cluster inaccessible : surveiller les dates.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>API CSR : demande → approbation → signature ; <code>signerName</code>, <code>expirationSeconds</code>.</li>
+<li>kubeadm : 1 an pour les certificats, 10 ans pour les CA ; <code>kubeadm certs check-expiration / renew</code>.</li>
+<li>Rotation automatique des kubelets ; cert-manager pour les applications.</li>
+<li>Pas de révocation : durées courtes.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les certificats courts du <strong>service mesh</strong> (5.4) et de <span class="spiral">🔁 Sigstore/Fulcio</span> (5.1) appliquent la même idée : pas de révocation nécessaire si tout expire vite.</p></div>
+</main>
+</body>
+</html>

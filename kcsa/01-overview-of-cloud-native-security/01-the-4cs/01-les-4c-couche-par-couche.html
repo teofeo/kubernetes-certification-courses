@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les 4C, couche par couche · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/01-overview-of-cloud-native-security/01-the-4cs/01-les-4c-couche-par-couche"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les 4C, couche par couche</h1>
+<p class="lead">Cloud, Cluster, Container, Code : quatre couches emboîtées. Chacune ne peut être sûre que si la couche qui l'entoure l'est aussi.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik est fier : « Mon code de <code>paiement</code> est parfait, il valide toutes les entrées. » Inès répond : « Et si quelqu'un vole le kubeconfig de Jade ? Ou se connecte au node ? Ton code parfait tourne dans une maison dont la porte est ouverte. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : des poupées russes</span>
+<p>Le modèle des <strong>4C</strong> (documenté par Kubernetes) range la sécurité en quatre couches, de l'extérieur vers l'intérieur : <strong>Cloud</strong> (ou datacenter) → <strong>Cluster</strong> → <strong>Container</strong> → <strong>Code</strong>. Chaque couche <strong>dépend</strong> de la précédente : on ne peut pas compenser une couche extérieure faible en renforçant une couche intérieure.</p>
+<p><strong>Analogie</strong> : un coffre-fort (code) dans une pièce (conteneur) d'un immeuble (cluster) d'un quartier (cloud). Le meilleur coffre ne sert à rien si le cambrioleur a les clés de l'immeuble et tout son temps.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 300" role="img" aria-label="Les quatre couches emboîtées : cloud, cluster, container, code">
+  <rect class="gr" x="10" y="10" width="420" height="280" rx="16"/><text class="tb" x="26" y="34">☁️ Cloud / datacenter</text>
+  <rect class="cp" x="40" y="48" width="360" height="226" rx="14"/><text class="tb tc" x="56" y="72">☸ Cluster</text>
+  <rect class="nd" x="70" y="88" width="300" height="168" rx="12"/><text class="tb tg" x="86" y="112">📦 Container</text>
+  <rect class="pd" x="100" y="128" width="240" height="110" rx="10"/><text class="t tb to" x="220" y="175">🧑‍💻 Code</text><text class="t ts" x="220" y="196">l'application</text>
+  <text class="ts" x="450" y="34">IAM, réseau, nodes, accès au</text><text class="ts" x="450" y="50">control plane, chiffrement disques</text>
+  <text class="ts" x="450" y="80">API server, etcd, kubelet, RBAC,</text><text class="ts" x="450" y="96">Pod Security, NetworkPolicy, audit</text>
+  <text class="ts" x="450" y="126">image minimale et scannée, non root,</text><text class="ts" x="450" y="142">seccomp, capabilities, runtime</text>
+  <text class="ts" x="450" y="180">dépendances, entrées validées,</text><text class="ts" x="450" y="196">secrets hors code, TLS, SAST/DAST</text>
+  <path class="ln2" d="M430,42 H446"/><path class="ln2" d="M400,88 H446"/><path class="ln2" d="M370,134 H446"/><path class="ln2" d="M340,188 H446"/>
+</svg>
+<figcaption>Chaque couche protège celles qu'elle contient. Une brèche à l'extérieur expose tout l'intérieur.</figcaption>
+</figure>
+
+<h2>Ce qu'on protège à chaque couche</h2>
+<div class="table-wrap"><table>
+<tr><th>Couche</th><th>Exemples de risques</th><th>Exemples de protections</th><th>Où dans le cours</th></tr>
+<tr><td><strong>Cloud</strong></td><td>API du control plane exposée sur Internet, comptes cloud trop puissants, endpoint de métadonnées accessible</td><td>IAM au moindre privilège, réseau privé, pare-feu, chiffrement des disques</td><td>1.2</td></tr>
+<tr><td><strong>Cluster</strong></td><td>etcd en clair, kubelet anonyme, RBAC trop large, réseau plat</td><td>Durcissement des composants, RBAC, Pod Security, NetworkPolicy, audit</td><td>D2, D3, D5</td></tr>
+<tr><td><strong>Container</strong></td><td>image vulnérable, conteneur root ou privilégié, socket du runtime monté</td><td>Image minimale et scannée, <code>securityContext</code>, seccomp, sandbox</td><td>1.4, 1.5, 1.6</td></tr>
+<tr><td><strong>Code</strong></td><td>injection, dépendance vulnérable, secret en dur dans le code</td><td>Revue, SAST/DAST, mises à jour des dépendances, TLS</td><td>1.6, 5.1</td></tr>
+</table></div>
+
+<h2>🔍 L'exemple concret : l'incident vu par les 4C</h2>
+<ul>
+<li><strong>Code</strong> : une dépendance vulnérable dans <code>livraison</code> → l'attaquant exécute des commandes.</li>
+<li><strong>Container</strong> : le conteneur tourne en root et contient un shell et <code>curl</code> → l'attaquant a des outils.</li>
+<li><strong>Cluster</strong> : jeton monté et RBAC trop large → il lit les Secrets et crée un Pod privilégié.</li>
+<li><strong>Cloud</strong> : l'endpoint de métadonnées est joignable depuis les Pods → il obtient les identifiants cloud du node.</li>
+</ul>
+<p>Une seule couche bien protégée aurait <strong>arrêté ou ralenti</strong> l'attaque. Aucune ne l'était.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>L'ordre se donne de <strong>l'extérieur vers l'intérieur</strong> : Cloud, Cluster, Container, Code.</li>
+<li>Une couche intérieure ne <strong>compense pas</strong> une couche extérieure faible (l'inverse non plus : un cloud parfait ne corrige pas un code vulnérable).</li>
+<li>« Cloud » englobe aussi un <strong>datacenter privé</strong> : c'est la couche « infrastructure ».</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>4C</strong> = Cloud → Cluster → Container → Code.</li>
+<li>Chaque couche dépend de celle qui l'entoure.</li>
+<li>Il faut protéger <strong>toutes</strong> les couches : c'est la défense en profondeur.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Les 4C</span> ont été présentés en KCNA (Security). Ici, ils deviennent le <strong>plan de travail</strong> d'Inès : la suite du domaine 1 détaille chaque couche.</p></div>
+</main>
+</body>
+</html>

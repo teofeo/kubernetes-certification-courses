@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mettre à jour, revenir, inspecter · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/03-helm/03-mettre-a-jour-et-revenir"></script>
+</head>
+<body>
+<main class="content">
+<h1>Mettre à jour, revenir, inspecter</h1>
+<p class="lead"><code>helm upgrade</code> crée une nouvelle révision de la release, <code>helm rollback</code> revient à une révision passée, <code>helm history</code> montre le tout.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La franchise de Lyon passe à 3 réplicas et à la version 1.5.0 du chart. Après la mise à jour, les Pods plantent. Nora : « On fait comment, on réinstalle tout ? » Malik : « <code>helm rollback fidelite-lyon</code>, et on regarde l'historique. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : des révisions de release</span>
+<ul>
+<li><code>helm upgrade release chart</code> : nouvelle révision. Attention : sans <code>-f</code> ni <code>--set</code>, les valeurs repartent des <strong>valeurs par défaut</strong> ; <code>--reuse-values</code> garde les précédentes.</li>
+<li><code>helm history release</code> : révisions, statuts (deployed, superseded, failed), descriptions.</li>
+<li><code>helm rollback release N</code> : nouvelle révision au contenu de la révision N (sans N : la précédente).</li>
+<li><code>helm uninstall release</code> : supprime les ressources et l'historique (<code>--keep-history</code> pour le garder).</li>
+<li><code>--atomic</code> : en cas d'échec, retour arrière automatique ; <code>--wait</code> : attendre que les ressources soient prêtes.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 120" role="img" aria-label="Révisions d'une release Helm">
+  <rect class="gr" x="20" y="35" width="130" height="46" rx="8"/><text class="t ts" x="85" y="55">1 · install</text><text class="t ts" x="85" y="71">superseded</text>
+  <rect class="rd" x="190" y="35" width="130" height="46" rx="8"/><text class="t ts" x="255" y="55">2 · upgrade 1.5.0</text><text class="t ts" x="255" y="71">failed</text>
+  <rect class="nd" x="360" y="35" width="150" height="46" rx="8"/><text class="t ts" x="435" y="55">3 · rollback to 1</text><text class="t ts" x="435" y="71">deployed</text>
+  <path class="ln" d="M150,58 H187"/><path class="ln" d="M320,58 H357"/>
+  <text class="ts" x="530" y="55">helm history</text><text class="ts" x="530" y="71">montre les trois</text>
+</svg>
+<figcaption>Comme pour un Deployment, revenir en arrière ajoute une révision.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ helm upgrade fidelite-lyon cloudpizza/fidelite -n lyon --version 1.5.0 --reuse-values --set replicaCount=3
+$ helm history fidelite-lyon -n lyon
+REVISION  STATUS      CHART           APP VERSION   DESCRIPTION
+1         superseded  fidelite-1.4.0  1.1           Install complete
+2         deployed    fidelite-1.5.0  1.2           Upgrade complete
+$ helm rollback fidelite-lyon 1 -n lyon
+$ helm history fidelite-lyon -n lyon | tail -1
+3         deployed    fidelite-1.4.0  1.1           Rollback to 1
+$ helm uninstall fidelite-lyon -n lyon
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ helm get values fidelite-lyon -n lyon --revision 1      # valeurs d'une ancienne révision
+$ helm get manifest fidelite-lyon -n lyon | grep image:   # ce qui tourne vraiment
+$ helm status fidelite-lyon -n lyon
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite</div>
+<p>Dans le namespace <code>lyon</code> : la release <code>fidelite-lyon</code> est en échec après une mise à jour. Reviens à la dernière révision qui fonctionnait. Puis supprime la release <code>essai-vitrine</code>, qui ne sert plus.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ helm history fidelite-lyon -n lyon            # repérer la dernière révision « deployed » avant l'échec (ex. 4)
+$ helm rollback fidelite-lyon 4 -n lyon
+$ helm list -n lyon                             # STATUS deployed
+$ helm uninstall essai-vitrine -n lyon
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>helm upgrade</code> sans <code>--reuse-values</code> ni <code>-f</code> : les valeurs de l'installation sont perdues.</li>
+<li>Release bloquée en <code>pending-upgrade</code> (upgrade interrompu) : un <code>rollback</code> la débloque.</li>
+<li>Modifier à la main une ressource d'une release : écrasé au prochain upgrade.</li>
+<li><code>helm uninstall</code> ne supprime pas les PVC créés par un StatefulSet.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>upgrade [--reuse-values] [--version] [--install]</code>, <code>history</code>, <code>rollback release N</code>, <code>uninstall</code>.</li>
+<li>Rollback = nouvelle révision.</li>
+<li><code>get values</code> / <code>get manifest</code> / <code>status</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Helm génère des manifestes à partir de modèles. Kustomize fait autrement : il part de manifestes complets et les modifie. C'est le dernier sous-domaine.</p></div>
+</main>
+</body>
+</html>

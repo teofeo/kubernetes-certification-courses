@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 4 : Application Environment, Configuration and Security · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Domaine 4</span><span class="badge muted">25 % de l'examen</span></div>
+<h1>Domaine 4 : Application Environment, Configuration and Security</h1>
+<p class="lead">Le domaine le plus lourd de l'examen. Tout ce qui entoure l'application : sa configuration, ses secrets, ses ressources, son identité, ses droits et sa sécurité. Et les ressources qui étendent Kubernetes.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p>L'image et les manifestes de <code>fidelite</code> sont prêts. Inès bloque la mise en production : « Le mot de passe de la base est en dur, le Pod tourne en root, il n'a aucune limite de mémoire, et il utilise le ServiceAccount <code>default</code>. On corrige tout ça avant de déployer. »</p>
+</div>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>CRD et Operators (4.1)</strong> : les ressources qui étendent l'API.</li>
+<li><strong>Authentification, autorisation, admission (4.2)</strong> : le parcours d'une requête, RBAC au clavier.</li>
+<li><strong>Requests, limits, quotas (4.3)</strong> : QoS, ResourceQuota, LimitRange.</li>
+<li><strong>ConfigMaps (4.4)</strong> : créer et consommer la configuration.</li>
+<li><strong>Resource requirements (4.5)</strong> : dimensionner son application.</li>
+<li><strong>Secrets (4.6)</strong> : créer et consommer les données sensibles.</li>
+<li><strong>ServiceAccounts (4.7)</strong> : l'identité de l'application.</li>
+<li><strong>Application Security (4.8)</strong> : securityContext, capabilities, Pod Security.</li>
+</ol>
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

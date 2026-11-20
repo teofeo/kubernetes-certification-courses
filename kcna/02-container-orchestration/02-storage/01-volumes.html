@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les volumes · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/02-storage/01-volumes"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les volumes</h1>
+<p class="lead">Le système de fichiers d'un conteneur est éphémère. Un volume est un dossier branché dans le conteneur, dont la durée de vie et l'origine varient selon son type.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik a lancé <code>postgres</code> dans un simple Deployment. Une nuit, le Pod redémarre après un OOMKilled. Le matin : <strong>toutes les commandes de la veille ont disparu</strong>. Bruno est livide.</p>
+<div class="dialog"><p><b>Jade :</b> Les données étaient écrites dans la couche inscriptible du conteneur. Elle a été jetée avec lui.</p></div>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>volume</strong> est déclaré au niveau du <strong>Pod</strong> (<code>spec.volumes</code>), puis <strong>monté</strong> dans un ou plusieurs conteneurs à un chemin donné (<code>volumeMounts</code>). Selon son type, il peut :</p>
+<ul>
+<li>survivre au redémarrage d'un <strong>conteneur</strong>, mais pas à la suppression du <strong>Pod</strong> (volumes éphémères) ;</li>
+<li>ou survivre au Pod lui-même (volumes <strong>persistants</strong>).</li>
+</ul>
+</div>
+
+<h2>Les types de volumes les plus courants</h2>
+<div class="table-wrap"><table>
+<tr><th>Type</th><th>Origine des données</th><th>Durée de vie</th><th>Usage</th></tr>
+<tr><td><code>emptyDir</code></td><td>Un dossier vide créé sur le node (ou en RAM)</td><td>Celle du <strong>Pod</strong></td><td>Cache, fichiers partagés entre conteneurs d'un Pod</td></tr>
+<tr><td><code>configMap</code>, <code>secret</code></td><td>Un ConfigMap ou un Secret</td><td>Gérée par Kubernetes</td><td>Fichiers de configuration, certificats</td></tr>
+<tr><td><code>hostPath</code></td><td>Un dossier du <strong>node</strong></td><td>Celle du node</td><td>Agents système (logs du node). <strong>Risqué</strong></td></tr>
+<tr><td><code>persistentVolumeClaim</code></td><td>Un stockage persistant (disque, NFS, cloud…)</td><td><strong>Indépendante du Pod</strong></td><td>Bases de données, fichiers des utilisateurs</td></tr>
+</table></div>
+
+<h2>🗺️ Le schéma : qui survit à quoi ?</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Durée de vie des différents stockages">
+  <rect class="pd" x="20" y="20" width="280" height="180" rx="12"/><text class="t tb to" x="160" y="44">Pod</text>
+  <rect class="b" x="40" y="60" width="240" height="50" rx="8"/><text class="t ts" x="160" y="81">couche inscriptible du conteneur</text><text class="t ts tr" x="160" y="98">perdue au redémarrage du conteneur</text>
+  <rect class="gr" x="40" y="125" width="240" height="55" rx="8"/><text class="t ts" x="160" y="147">emptyDir</text><text class="t ts" x="160" y="165">perdu à la suppression du Pod</text>
+  <rect class="pu" x="420" y="65" width="240" height="100" rx="12"/><text class="t tb tp" x="540" y="95">Volume persistant</text><text class="t ts" x="540" y="117">(PVC → PV → disque)</text><text class="t ts tg" x="540" y="140">survit au Pod ✓</text>
+  <path class="ln" d="M300,115 H416" style="marker-start:url(#arr)"/><text class="t ts" x="358" y="105">monté</text>
+</svg>
+<figcaption>Plus on s'éloigne du conteneur, plus les données vivent longtemps.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Pod
+metadata:
+  name: front
+spec:
+  containers:
+  - name: web
+    image: registry.cloudpizza.fr/front:3.0
+    volumeMounts:
+    - name: cache                     # monté dans le conteneur…
+      mountPath: /tmp/cache
+    - name: config
+      mountPath: /etc/front           # …chaque clé du ConfigMap devient un fichier ici
+      readOnly: true
+  volumes:                            # déclarés au niveau du Pod
+  - name: cache
+    emptyDir:
+      sizeLimit: 500Mi
+  - name: config
+    configMap:
+      name: front-config
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong><code>emptyDir</code> n'est pas persistant</strong> : il disparaît avec le Pod. Il survit seulement au redémarrage d'un conteneur.</li>
+<li><strong><code>hostPath</code> est dangereux</strong> : il donne accès au système de fichiers du node (une faille de sécurité potentielle), et les données restent liées à un node précis.</li>
+<li>Un volume se déclare dans le <strong>Pod</strong>, puis se <strong>monte</strong> dans les conteneurs. Les deux sont nécessaires.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Le système de fichiers d'un conteneur est <strong>éphémère</strong>.</li>
+<li>Volume : déclaré dans <code>spec.volumes</code>, monté via <code>volumeMounts</code>.</li>
+<li><code>emptyDir</code> = durée de vie du Pod. <code>configMap</code>/<code>secret</code> = configuration en fichiers. <code>hostPath</code> = dossier du node (risqué).</li>
+<li>Pour des données qui survivent au Pod : <code>persistentVolumeClaim</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu as déjà vu l'<code>emptyDir</code> partagé avec un sidecar <span class="spiral">🔁 Le Pod</span>, et la couche inscriptible éphémère <span class="spiral">🔁 Images et couches</span>. Pour sauver les commandes de Bruno, il faut un stockage persistant : le duo <strong>PV / PVC</strong>.</p></div>
+</main>
+</body>
+</html>

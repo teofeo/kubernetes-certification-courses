@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bienvenue chez CloudPizza · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcna/00-prologue/02-bienvenue-chez-cloudpizza"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCNA · Prologue</span></div>
+<h1>Bienvenue chez CloudPizza</h1>
+<p class="lead">Le fil rouge de tout le parcours. Une petite entreprise, une application qui grandit trop vite, et une équipe qui va découvrir Kubernetes avec toi.</p>
+
+<h2>L'équipe</h2>
+<div class="cards">
+  <div class="card"><h3>👨‍🍳 Bruno</h3><p>Le fondateur et pizzaiolo. Il ne connaît rien à l'informatique et pose les questions naïves… qui sont souvent les meilleures.</p></div>
+  <div class="card"><h3>👩‍💼 Sofia</h3><p>La CTO. Elle prend les décisions d'architecture et veut que CloudPizza puisse grandir sans tout casser.</p></div>
+  <div class="card"><h3>👨‍💻 Malik</h3><p>Le développeur. Il écrit les services de l'application et veut livrer vite.</p></div>
+  <div class="card"><h3>👩‍🔧 Jade</h3><p>L'admin système. C'est elle qui fait tourner les serveurs, et c'est elle qui découvre Kubernetes en premier, comme toi.</p></div>
+</div>
+
+<h2>L'application de commande</h2>
+<p>CloudPizza a 12 pizzerias. Les clients commandent sur le site, paient en ligne, la commande part en cuisine, puis un livreur l'apporte. Derrière, il y a plusieurs morceaux de logiciel :</p>
+
+<figure class="schema">
+<svg viewBox="0 0 680 300" role="img" aria-label="Architecture de l'application CloudPizza">
+  <rect class="gr" x="10" y="120" width="90" height="56" rx="10"/><text class="t" x="55" y="146">📱 Client</text><text class="t ts" x="55" y="164">navigateur</text>
+  <rect class="pd" x="150" y="120" width="110" height="56" rx="10"/><text class="t tb" x="205" y="146">front</text><text class="t ts" x="205" y="164">le site web</text>
+  <rect class="pd" x="310" y="120" width="120" height="56" rx="10"/><text class="t tb" x="370" y="146">commandes</text><text class="t ts" x="370" y="164">l'API centrale</text>
+  <rect class="pd" x="490" y="20" width="160" height="50" rx="10"/><text class="t tb" x="570" y="42">paiement</text><text class="t ts" x="570" y="59">parle à la banque</text>
+  <rect class="pd" x="490" y="95" width="160" height="50" rx="10"/><text class="t tb" x="570" y="117">cuisine</text><text class="t ts" x="570" y="134">tickets vers les fours</text>
+  <rect class="pd" x="490" y="170" width="160" height="50" rx="10"/><text class="t tb" x="570" y="192">livraison</text><text class="t ts" x="570" y="209">suivi des livreurs</text>
+  <rect class="pu" x="300" y="230" width="140" height="56" rx="10"/><text class="t tb" x="370" y="255">postgres</text><text class="t ts" x="370" y="273">base de données</text>
+  <rect class="pu" x="140" y="230" width="130" height="56" rx="10"/><text class="t tb" x="205" y="255">redis</text><text class="t ts" x="205" y="273">cache (menu)</text>
+  <path class="ln" d="M100,148 H146"/>
+  <path class="ln" d="M260,148 H306"/>
+  <path class="ln" d="M430,135 L486,50"/>
+  <path class="ln" d="M430,145 L486,120"/>
+  <path class="ln" d="M430,160 L486,192"/>
+  <path class="ln" d="M370,176 V226"/>
+  <path class="ln" d="M205,176 V226"/>
+</svg>
+<figcaption>Les services de CloudPizza. Pour l'instant, tout tourne… sur un seul serveur.</figcaption>
+</figure>
+
+<h2>La nuit où tout a basculé</h2>
+<div class="box scenario"><span class="box-title">🍕 Dimanche, 20 h 47, finale de la coupe</span>
+<p>Mi-temps du match : 4 000 personnes commandent une pizza en même temps. Le serveur unique de CloudPizza passe à 100 % de CPU. Le service <code>commandes</code> plante, puis tout le site tombe avec lui. Jade relance le serveur à la main… qui replante 10 minutes plus tard.</p>
+<div class="dialog">
+<p><b>Bruno :</b> On a perdu combien ?</p>
+<p><b>Sofia :</b> Environ 1 800 commandes. Et le pire, c'est qu'un seul service a craqué, mais il a entraîné tous les autres.</p>
+<p><b>Jade :</b> Et quand j'ai voulu ajouter un deuxième serveur en urgence, il m'aurait fallu deux heures pour tout installer pareil.</p>
+<p><b>Sofia :</b> Alors on change de méthode. Conteneurs, orchestration, automatisation. On va apprendre Kubernetes.</p>
+</div></div>
+
+<h2>Ce que l'équipe va vivre dans la KCNA</h2>
+<div class="table-wrap"><table>
+<tr><th>Domaine</th><th>L'histoire</th></tr>
+<tr><td><strong>1 · Fundamentals</strong></td><td>Mettre chaque service dans un conteneur, comprendre Kubernetes, y déployer l'application et laisser le cluster placer les Pods.</td></tr>
+<tr><td><strong>2 · Orchestration</strong></td><td>Faire communiquer les services, garder les données de la base, protéger le cluster, réparer les pannes.</td></tr>
+<tr><td><strong>3 · Delivery</strong></td><td>Livrer le code automatiquement, plusieurs fois par jour, et déboguer l'application.</td></tr>
+<tr><td><strong>4 · Architecture</strong></td><td>Penser cloud native, observer le système, comprendre la communauté qui fabrique tous ces outils.</td></tr>
+</table></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Garde ce schéma en tête : <strong>front, commandes, paiement, cuisine, livraison, postgres, redis</strong>. Tous les exemples YAML du cours utiliseront ces noms. Première étape : comprendre ce qu'est un <strong>conteneur</strong>.</p></div>
+</main>
+</body>
+</html>

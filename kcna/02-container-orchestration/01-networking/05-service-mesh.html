@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le service mesh · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/01-networking/05-service-mesh"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le service mesh</h1>
+<p class="lead">Une couche d'infrastructure qui prend en charge la communication entre services : chiffrement, nouvelles tentatives, répartition fine du trafic et mesures. Sans toucher au code.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>CloudPizza a maintenant 8 services qui s'appellent entre eux. Trois demandes tombent la même semaine :</p>
+<ul>
+<li>L'auditeur bancaire exige que le trafic entre <code>commandes</code> et <code>paiement</code> soit <strong>chiffré</strong> et <strong>authentifié</strong>.</li>
+<li>Malik veut des <strong>nouvelles tentatives automatiques</strong> et des <strong>délais d'expiration</strong> quand <code>livraison</code> répond mal.</li>
+<li>Bruno veut savoir <strong>quel service ralentit</strong> les commandes.</li>
+</ul>
+<p>Coder tout ça dans chaque service, dans trois langages différents ? Impensable.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>service mesh</strong> intercepte le trafic entre les services grâce à des <strong>proxys</strong> (souvent <strong>Envoy</strong>), placés à côté de chaque application. Ces proxys forment le <strong>data plane</strong>. Un <strong>control plane</strong> les configure tous de façon centralisée.</p>
+<p>Ce qu'il apporte, sans modifier le code :</p>
+<ul>
+<li><strong>Sécurité</strong> : <strong>mTLS</strong> automatique (chiffrement et authentification mutuelle des deux côtés), politiques « qui peut appeler qui ».</li>
+<li><strong>Gestion du trafic</strong> : nouvelles tentatives, délais, coupe-circuit (<em>circuit breaker</em>), répartition pondérée (canary), injection de pannes pour tester.</li>
+<li><strong>Observabilité</strong> : métriques (latence, taux d'erreur) et traces pour chaque appel.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma : le modèle sidecar</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Service mesh avec proxys sidecar">
+  <rect class="cp" x="230" y="12" width="220" height="50" rx="10"/><text class="t tb" x="340" y="34">Control plane du mesh</text><text class="t ts" x="340" y="52">configuration, certificats</text>
+  <rect class="pd" x="30" y="110" width="250" height="110" rx="12"/><text class="t tb to" x="155" y="132">Pod commandes</text>
+  <rect class="b" x="45" y="145" width="100" height="56" rx="8"/><text class="t ts" x="95" y="178">app</text>
+  <rect class="pu" x="160" y="145" width="105" height="56" rx="8"/><text class="t ts" x="212" y="170">proxy</text><text class="t ts" x="212" y="186">Envoy</text>
+  <rect class="pd" x="400" y="110" width="250" height="110" rx="12"/><text class="t tb to" x="525" y="132">Pod paiement</text>
+  <rect class="pu" x="415" y="145" width="105" height="56" rx="8"/><text class="t ts" x="467" y="170">proxy</text><text class="t ts" x="467" y="186">Envoy</text>
+  <rect class="b" x="535" y="145" width="100" height="56" rx="8"/><text class="t ts" x="585" y="178">app</text>
+  <path class="ln" d="M145,173 H156"/><path class="lng" d="M265,173 H411"/><text class="t ts tg" x="338" y="165">mTLS 🔒</text>
+  <path class="ln" d="M520,173 H531"/>
+  <path class="lnd" d="M300,62 L212,141"/><path class="lnd" d="M380,62 L467,141"/>
+</svg>
+<figcaption>L'application parle en clair à son proxy local. Les proxys chiffrent, mesurent et appliquent les règles entre eux.</figcaption>
+</figure>
+
+<h2>Les grandes implémentations</h2>
+<div class="table-wrap"><table>
+<tr><th>Projet</th><th>Particularité</th></tr>
+<tr><td><strong>Istio</strong></td><td>Très complet, basé sur Envoy. Projet gradué de la CNCF. Propose un mode « ambient » sans sidecar.</td></tr>
+<tr><td><strong>Linkerd</strong></td><td>Léger et simple, avec son propre micro-proxy en Rust. Projet gradué de la CNCF.</td></tr>
+<tr><td><strong>Cilium Service Mesh</strong></td><td>Basé sur eBPF, sans sidecar par Pod.</td></tr>
+</table></div>
+<p>Le modèle <strong>sidecar</strong> (un proxy par Pod) est le plus connu. Les modèles <strong>sans sidecar</strong> (<em>sidecarless</em> : ambient, eBPF) mutualisent les proxys par node pour consommer moins de ressources.</p>
+
+<h2>🔍 L'exemple concret : activer le mesh</h2>
+<pre><code class="sh">
+$ kubectl label namespace cloudpizza istio-injection=enabled
+# À la prochaine création de Pod, un webhook d'admission ajoute automatiquement le sidecar Envoy.
+$ kubectl rollout restart deployment -n cloudpizza
+$ kubectl get pods -n cloudpizza
+NAME             READY   STATUS
+commandes-6f…    2/2     Running     # 2 conteneurs : l'application + le proxy
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un service mesh a un coût</strong> : plus de ressources (un proxy par Pod), plus de latence, plus de complexité. Il n'est pas nécessaire pour 3 services.</li>
+<li><strong>mTLS = authentification des deux côtés</strong> (client et serveur), pas seulement le chiffrement.</li>
+<li><strong>Ingress/Gateway</strong> gère le trafic <em>nord-sud</em> (de l'extérieur vers le cluster). <strong>Le mesh</strong> gère surtout le trafic <em>est-ouest</em> (entre services).</li>
+<li>Le <strong>SMI</strong> (Service Mesh Interface), ancienne tentative de standard, est archivé. Aujourd'hui, les meshes convergent vers la <strong>Gateway API</strong> (initiative GAMMA).</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Service mesh = <strong>data plane</strong> (proxys, souvent Envoy) + <strong>control plane</strong>.</li>
+<li>Apports : <strong>mTLS</strong>, gestion du trafic (retries, timeouts, canary), <strong>observabilité</strong>, sans changer le code.</li>
+<li><strong>Istio</strong> et <strong>Linkerd</strong> sont gradués à la CNCF. Envoy aussi.</li>
+<li>Modèles sidecar ou sans sidecar (ambient, eBPF).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le proxy est un <strong>sidecar</strong> <span class="spiral">🔁 Le Pod</span>, injecté par un <strong>webhook d'admission</strong> <span class="spiral">🔁 Security</span>. mTLS sera approfondi en KCSA, et les traces en <span class="spiral">🔁 Observability</span>. 🎉 Fin du Networking ! Le trafic circule. Mais où sont stockées les commandes quand un Pod <code>postgres</code> redémarre ? Direction <strong>Storage</strong>, après le quiz.</p></div>
+</main>
+</body>
+</html>

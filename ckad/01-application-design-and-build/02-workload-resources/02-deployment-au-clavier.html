@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le Deployment au clavier · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/02-workload-resources/02-deployment-au-clavier"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le Deployment au clavier</h1>
+<p class="lead">Créer, modifier, scaler, changer d'image, ajouter une variable : tout se fait en une commande, puis se vérifie.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Malik met Nora au défi : « Crée le Deployment <code>fidelite</code> avec 3 réplicas, le port 8080, un label <code>equipe=fidelite</code>, puis passe à la version 1.1. Chronomètre. » Nora écrit son YAML de mémoire : 9 minutes et deux erreurs d'indentation. Malik le refait : 50 secondes.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : générer, puis modifier ; ou modifier en place</span>
+<ul>
+<li><strong>Générer</strong> : <code>kubectl create deployment … --dry-run=client -o yaml &gt; f.yaml</code>, puis compléter le fichier (probes, resources, volumes) et <code>apply</code>.</li>
+<li><strong>Modifier en place</strong> : <code>scale</code>, <code>set image</code>, <code>set env</code>, <code>set resources</code>, <code>label</code>, <code>annotate</code>, <code>edit</code>, <code>patch</code>.</li>
+<li>Le Deployment gère un ReplicaSet par version du template ; modifier le template (image, env…) déclenche un rolling update. Modifier <code>replicas</code>, non.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Ce qui déclenche un rolling update">
+  <rect class="cp" x="250" y="20" width="180" height="44" rx="8"/><text class="t tb" x="340" y="47">Deployment fidelite</text>
+  <rect class="nd" x="20" y="90" width="290" height="46" rx="8"/><text class="t ts" x="165" y="110">spec.replicas : scale</text><text class="t ts" x="165" y="126">→ même ReplicaSet, plus ou moins de Pods</text>
+  <rect class="pd" x="370" y="90" width="290" height="46" rx="8"/><text class="t ts" x="515" y="110">spec.template : image, env, resources…</text><text class="t ts" x="515" y="126">→ nouveau ReplicaSet, rolling update</text>
+  <path class="ln" d="M300,64 L180,87"/><path class="ln" d="M380,64 L500,87"/>
+</svg>
+<figcaption>Seul un changement du template (le modèle des Pods) crée une nouvelle révision.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k create deployment fidelite --image=registry.cloudpizza.fr/fidelite:1.0 --replicas=3 --port=8080 -n fidelite
+$ k label deployment fidelite equipe=fidelite -n fidelite          # label sur le Deployment (pas sur les Pods !)
+$ k set image deployment/fidelite fidelite=registry.cloudpizza.fr/fidelite:1.1 -n fidelite
+$ k set env deployment/fidelite LOG_LEVEL=info -n fidelite
+$ k set resources deployment/fidelite --requests=cpu=100m,memory=128Mi --limits=memory=256Mi -n fidelite
+$ k scale deployment fidelite --replicas=5 -n fidelite
+$ k rollout status deployment/fidelite -n fidelite
+</code></pre>
+<p>Dans <code>set image</code>, le nom avant le <code>=</code> est celui du <strong>conteneur</strong> (ici, <code>create deployment</code> l'a nommé comme l'image : <code>fidelite</code>).</p>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : ajouter un label aux Pods</span>
+<p><code>kubectl label deployment</code> ne touche que le Deployment. Pour les Pods, il faut le template :</p>
+<pre><code class="sh">
+$ k patch deployment fidelite -n fidelite -p '{"spec":{"template":{"metadata":{"labels":{"equipe":"fidelite"}}}}}'
+# ou : k edit deployment fidelite -n fidelite   (spec.template.metadata.labels)
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Crée le Deployment <code>fidelite-api</code> : image <code>registry.cloudpizza.fr/fidelite:1.0</code>, 2 réplicas, port 8080, conteneur nommé <code>api</code>, et label <code>tier=backend</code> sur les Pods. Puis passe l'image en <code>1.1</code> et vérifie la fin du déploiement.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k create deployment fidelite-api --image=registry.cloudpizza.fr/fidelite:1.0 --replicas=2 --port=8080 -n fidelite $do &gt; d.yaml
+$ vim d.yaml      # renommer le conteneur en "api", ajouter tier: backend dans template.metadata.labels
+$ k apply -f d.yaml
+$ k set image deployment/fidelite-api api=registry.cloudpizza.fr/fidelite:1.1 -n fidelite
+$ k rollout status deployment/fidelite-api -n fidelite
+</code></pre>
+<pre><code class="yaml">
+  template:
+    metadata:
+      labels:
+        app: fidelite-api
+        tier: backend          # ajouté (pas dans le selector : on ne change pas le selector)
+    spec:
+      containers:
+      - name: api              # renommé
+        image: registry.cloudpizza.fr/fidelite:1.0
+        ports:
+        - containerPort: 8080
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>set image</code> avec le mauvais nom de conteneur : « unable to find container named… ».</li>
+<li>Le <code>selector</code> d'un Deployment est immuable : on ne le modifie pas après création.</li>
+<li>Labeler le Deployment au lieu des Pods.</li>
+<li><code>kubectl edit</code> qui échoue (YAML invalide) : le fichier est sauvé dans <code>/tmp</code>, on peut le reprendre avec <code>apply -f</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>create deployment --image --replicas --port</code> (+ <code>$do</code> pour générer).</li>
+<li><code>set image</code> (nom du conteneur !), <code>set env</code>, <code>set resources</code>, <code>scale</code>.</li>
+<li>Template modifié = nouvelle révision ; replicas modifié = non.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les rolling updates, l'historique et le rollback sont approfondis dans le domaine 2 (2.2). Ensuite : les deux contrôleurs qui ne se créent pas en une commande, DaemonSet et StatefulSet.</p></div>
+</main>
+</body>
+</html>

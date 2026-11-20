@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 1 : Application Design and Build · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/01-application-design-and-build/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Domaine 1</span><span class="badge muted">20 % de l'examen</span></div>
+<h1>Domaine 1 : Application Design and Build</h1>
+<p class="lead">Concevoir et construire l'application : son image, la ressource qui la fait tourner, la forme de son Pod et ses volumes.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p>Nora a écrit le code du service <code>fidelite</code> : une petite API en Python. « Ça marche sur mon portable. » Malik sourit : « Alors il reste tout le reste. Une image propre, un Deployment, un CronJob pour expirer les points, un init container pour la base, un sidecar pour les logs, et des volumes. »</p>
+</div>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>Container images (1.1)</strong> : écrire un bon Dockerfile, construire, taguer, pousser, modifier une image.</li>
+<li><strong>Workload resources (1.2)</strong> : choisir et écrire la bonne ressource, du Deployment au CronJob.</li>
+<li><strong>Multi-container Pods (1.3)</strong> : init containers, sidecars, ambassador et adapter.</li>
+<li><strong>Volumes (1.4)</strong> : éphémères, persistants, et le cas des StatefulSets.</li>
+</ol>
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blue/green avec un Service · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/01-deployment-strategies/01-blue-green"></script>
+</head>
+<body>
+<main class="content">
+<h1>Blue/green avec un Service</h1>
+<p class="lead">Deux versions complètes tournent en même temps ; le Service n'envoie le trafic qu'à l'une. Basculer, c'est changer une ligne du selector. Revenir en arrière aussi.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La 2.0 de <code>fidelite</code> change le format des réponses : impossible de mélanger 1.x et 2.0 pendant un rolling update. Sofia : « On déploie la 2.0 à côté, on la teste, puis on bascule d'un coup. Si ça casse, on rebascule en une seconde. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux Deployments, un Service</span>
+<ul>
+<li><strong>Blue</strong> = la version en service (Deployment <code>fidelite-blue</code>, labels <code>app=fidelite, version=blue</code>).</li>
+<li><strong>Green</strong> = la nouvelle version, déployée à côté (<code>version=green</code>), sans trafic client.</li>
+<li>Le <strong>Service</strong> sélectionne <code>app=fidelite, version=blue</code>. Bascule : on change son selector en <code>version=green</code>.</li>
+<li>Avantages : bascule instantanée, retour arrière instantané. Inconvénient : deux fois les ressources pendant la transition.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 180" role="img" aria-label="Blue/green">
+  <rect class="cp" x="260" y="15" width="160" height="50" rx="8"/><text class="t tb" x="340" y="36">Service fidelite</text><text class="t ts tm" x="340" y="54">version: green</text>
+  <rect class="b" x="40" y="110" width="250" height="56" rx="8" style="stroke:#326ce5"/><text class="t tb" x="165" y="132">fidelite-blue (1.1)</text><text class="t ts" x="165" y="150">3 Pods · plus de trafic</text>
+  <rect class="nd" x="390" y="110" width="250" height="56" rx="8"/><text class="t tb" x="515" y="132">fidelite-green (2.0)</text><text class="t ts" x="515" y="150">3 Pods · tout le trafic</text>
+  <path class="lnd" d="M300,65 L190,107"/><text class="ts" x="170" y="90">avant</text>
+  <path class="lng" d="M380,65 L490,107"/><text class="ts tg" x="470" y="90">après la bascule</text>
+</svg>
+<figcaption>La bascule est un simple changement de selector : aucun Pod n'est recréé.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k get deploy -l app=fidelite -n fidelite --show-labels
+NAME             READY   UP-TO-DATE   AVAILABLE   LABELS
+fidelite-blue    3/3     3            3           app=fidelite,version=blue
+fidelite-green   3/3     3            3           app=fidelite,version=green
+$ k get svc fidelite -n fidelite -o jsonpath='{.spec.selector}'
+{"app":"fidelite","version":"blue"}
+$ k port-forward deploy/fidelite-green 8080:8080 -n fidelite      # tester green sans trafic client
+$ k patch service fidelite -n fidelite -p '{"spec":{"selector":{"app":"fidelite","version":"green"}}}'
+$ k get endpointslices -l kubernetes.io/service-name=fidelite -n fidelite    # vérifier les nouvelles IP
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier : créer le Deployment green</span>
+<pre><code class="sh">
+$ k get deploy fidelite-blue -n fidelite -o yaml &gt; green.yaml
+$ sed -i 's/fidelite-blue/fidelite-green/; s/version: blue/version: green/g; s/fidelite:1.1/fidelite:2.0/' green.yaml
+# puis retirer status, uid, resourceVersion, creationTimestamp ; vérifier selector et labels
+$ k apply -f green.yaml
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (7 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Service <code>vitrine</code> envoie le trafic au Deployment <code>vitrine-v1</code> (labels <code>app=vitrine, version=v1</code>). Crée <code>vitrine-v2</code>, identique mais avec l'image <code>nginx:1.27-alpine</code> et le label <code>version=v2</code>, attends qu'il soit prêt, puis bascule <strong>tout</strong> le trafic vers v2. Garde v1 pour un retour arrière.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k get deploy vitrine-v1 -n fidelite -o yaml &gt; v2.yaml
+$ vim v2.yaml          # name: vitrine-v2 ; version: v2 dans selector ET template ; image nginx:1.27-alpine
+$ k apply -f v2.yaml && k rollout status deploy/vitrine-v2 -n fidelite
+$ k patch svc vitrine -n fidelite -p '{"spec":{"selector":{"app":"vitrine","version":"v2"}}}'
+$ k describe svc vitrine -n fidelite | grep -i endpoints      # IP des Pods v2
+</code></pre>
+<p>Le selector du nouveau Deployment doit contenir <code>version: v2</code> : sinon les deux Deployments se disputeraient les mêmes Pods.</p></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Deux Deployments avec le <strong>même selector</strong> : chacun croit posséder les Pods de l'autre.</li>
+<li>Basculer avant que green soit prêt : coupure.</li>
+<li><code>kubectl patch</code> avec un selector incomplet : en merge patch, les clés absentes restent ; vérifier le résultat.</li>
+<li>Supprimer blue tout de suite : plus de retour arrière instantané.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Blue/green = deux Deployments complets + un Service dont on change le selector.</li>
+<li>Bascule et retour arrière instantanés ; coût double pendant la transition.</li>
+<li>Labels <code>version</code> distincts dans les selectors des Deployments.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les stratégies ont été présentées en <span class="spiral">🔁 KCNA (stratégies de déploiement)</span>. Page suivante : envoyer seulement une partie du trafic à la nouvelle version, le canary.</p></div>
+</main>
+</body>
+</html>

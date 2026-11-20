@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaemonSet et StatefulSet · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/09-daemonset-statefulset"></script>
+</head>
+<body>
+<main class="content">
+<h1>DaemonSet et StatefulSet</h1>
+<p class="lead">Deux cas que le Deployment gère mal : « un Pod sur chaque node » et « des Pods qui ont chacun leur identité et leurs données ».</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Deux nouveaux besoins arrivent :</p>
+<ul>
+<li>Jade veut un <strong>agent de collecte de logs sur chaque node</strong>, y compris sur les nodes qu'elle ajoutera demain.</li>
+<li>Malik veut faire tourner <strong>postgres</strong> dans le cluster, avec 3 instances : une principale et deux réplicas. Chacune doit garder <strong>son propre disque</strong> et un <strong>nom stable</strong>.</li>
+</ul>
+</div>
+
+<h2>Le DaemonSet : un Pod par node</h2>
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>DaemonSet</strong> garantit qu'<strong>une copie d'un Pod tourne sur chaque node</strong> (ou sur une sélection de nodes). On n'indique pas de nombre de répliques : il y en a autant que de nodes. Un node arrive, un Pod est ajouté. Un node part, son Pod disparaît.</p>
+<p>Usages typiques : agents de <strong>logs</strong> (Fluent Bit), de <strong>monitoring</strong> (node-exporter), plugins <strong>réseau</strong> (CNI) ou <strong>stockage</strong> (CSI), et <code>kube-proxy</code> lui-même.</p>
+</div>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: collecteur-logs
+spec:
+  selector:
+    matchLabels:
+      app: collecteur-logs
+  template:                         # pas de champ replicas : un Pod par node
+    metadata:
+      labels:
+        app: collecteur-logs
+    spec:
+      containers:
+      - name: fluent-bit
+        image: fluent/fluent-bit:3.0
+</code></pre>
+
+<h2>Le StatefulSet : des Pods avec une identité</h2>
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>StatefulSet</strong> gère des Pods qui ne sont <strong>pas interchangeables</strong>. Il leur garantit :</p>
+<ul>
+<li>un <strong>nom stable et ordonné</strong> : <code>postgres-0</code>, <code>postgres-1</code>, <code>postgres-2</code>. Si <code>postgres-1</code> est recréé, il garde ce nom ;</li>
+<li>un <strong>stockage propre à chaque Pod</strong>, qui le suit même s'il est recréé (grâce aux <code>volumeClaimTemplates</code>) ;</li>
+<li>une <strong>adresse réseau stable</strong> (via un <em>headless Service</em>) : <code>postgres-0.postgres</code> ;</li>
+<li>un <strong>ordre</strong> de démarrage et d'arrêt (0, puis 1, puis 2).</li>
+</ul>
+<p>Usages : bases de données, files de messages (Kafka), systèmes distribués (etcd, Elasticsearch)…</p>
+</div>
+
+<h2>🗺️ Le schéma : Deployment vs StatefulSet</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Pods interchangeables et Pods avec identité">
+  <text class="t tb" x="170" y="24">Deployment : du bétail</text>
+  <rect class="pd" x="30" y="45" width="85" height="50" rx="8"/><text class="t ts" x="72" y="75">cmd-x7k2</text>
+  <rect class="pd" x="127" y="45" width="85" height="50" rx="8"/><text class="t ts" x="169" y="75">cmd-p9q1</text>
+  <rect class="pd" x="224" y="45" width="85" height="50" rx="8"/><text class="t ts" x="266" y="75">cmd-m3z8</text>
+  <text class="t ts" x="170" y="125">noms aléatoires, tous identiques</text>
+  <text class="t ts" x="170" y="143">un disque partagé… ou pas de disque</text>
+  <text class="t tb" x="510" y="24">StatefulSet : des individus</text>
+  <rect class="pd" x="370" y="45" width="85" height="50" rx="8"/><text class="t ts" x="412" y="75">postgres-0</text>
+  <rect class="pd" x="467" y="45" width="85" height="50" rx="8"/><text class="t ts" x="509" y="75">postgres-1</text>
+  <rect class="pd" x="564" y="45" width="85" height="50" rx="8"/><text class="t ts" x="606" y="75">postgres-2</text>
+  <rect class="pu" x="370" y="125" width="85" height="40" rx="8"/><text class="t ts" x="412" y="150">disque-0</text>
+  <rect class="pu" x="467" y="125" width="85" height="40" rx="8"/><text class="t ts" x="509" y="150">disque-1</text>
+  <rect class="pu" x="564" y="125" width="85" height="40" rx="8"/><text class="t ts" x="606" y="150">disque-2</text>
+  <path class="ln2" d="M412,95 V125"/><path class="ln2" d="M509,95 V125"/><path class="ln2" d="M606,95 V125"/>
+  <text class="t ts" x="510" y="195">nom, ordre et disque stables pour chacun</text>
+</svg>
+<figcaption>On dit souvent : les Pods d'un Deployment sont du « bétail » (interchangeables), ceux d'un StatefulSet des « animaux de compagnie » (chacun compte).</figcaption>
+</figure>
+
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+spec:
+  serviceName: postgres          # headless Service qui donne les noms DNS stables
+  replicas: 3
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:17
+        volumeMounts:
+        - name: donnees
+          mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:          # un disque créé POUR CHAQUE Pod : donnees-postgres-0, -1, -2
+  - metadata:
+      name: donnees
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 20Gi
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Un DaemonSet n'a pas de champ <code>replicas</code>.</strong> Le nombre de Pods = le nombre de nodes éligibles.</li>
+<li><strong>Le StatefulSet ne réplique pas les données</strong> à ta place : c'est l'application (postgres) qui gère la réplication. Le StatefulSet fournit l'identité et le stockage stables.</li>
+<li>Supprimer un StatefulSet <strong>ne supprime pas ses disques</strong> par défaut : c'est voulu, pour protéger les données.</li>
+<li>Pour les bases de données en production, on utilise souvent un <strong>operator</strong> (qui crée lui-même le StatefulSet) ou un service managé du cloud.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>DaemonSet</strong> : un Pod par node (logs, monitoring, réseau, stockage, kube-proxy).</li>
+<li><strong>StatefulSet</strong> : noms stables et ordonnés (<code>-0</code>, <code>-1</code>…), un disque par Pod, DNS stable, ordre de démarrage.</li>
+<li><strong>Deployment</strong> pour le <em>stateless</em>, <strong>StatefulSet</strong> pour le <em>stateful</em>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les <code>volumeClaimTemplates</code> créent des <strong>PersistentVolumeClaims</strong> <span class="spiral">🔁 Storage</span>, et le headless Service sera expliqué en <span class="spiral">🔁 Networking</span>. Il reste un cas : les tâches qui doivent <strong>se terminer</strong> au lieu de tourner pour toujours.</p></div>
+</main>
+</body>
+</html>

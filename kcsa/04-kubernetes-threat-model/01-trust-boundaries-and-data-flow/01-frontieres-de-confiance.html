@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontières de confiance et flux de données · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/01-trust-boundaries-and-data-flow/01-frontieres-de-confiance"></script>
+</head>
+<body>
+<main class="content">
+<h1>Frontières de confiance et flux de données</h1>
+<p class="lead">Un modèle de menaces commence par un dessin : les composants, les flux de données entre eux, et les <strong>frontières de confiance</strong>, ces lignes où le niveau de confiance change. C'est là que les attaques se produisent.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès dessine le cluster au tableau, puis trace des pointillés rouges. « Chaque fois qu'une flèche traverse un pointillé, une donnée passe d'une zone moins sûre à une zone plus sûre. C'est là qu'il faut vérifier quelque chose. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : où la confiance change-t-elle ?</span>
+<p>Une <strong>frontière de confiance</strong> (<em>trust boundary</em>) sépare deux zones de niveaux de confiance différents. À chaque traversée, on doit <strong>authentifier</strong>, <strong>autoriser</strong>, <strong>valider</strong> ou <strong>chiffrer</strong>. Les frontières principales de Kubernetes :</p>
+<ol>
+<li><strong>Internet ↔ cluster</strong> (Ingress, LoadBalancer).</li>
+<li><strong>Utilisateurs ↔ API server</strong>.</li>
+<li><strong>Conteneur ↔ node</strong> (la frontière d'isolation du runtime).</li>
+<li><strong>Workload ↔ API server</strong> (jetons de ServiceAccount).</li>
+<li><strong>Node ↔ control plane</strong> (kubelet, etcd).</li>
+<li><strong>Namespace ↔ namespace</strong> (tenants, équipes).</li>
+<li><strong>Cluster ↔ cloud</strong> (IAM, métadonnées).</li>
+<li><strong>Supply chain ↔ cluster</strong> (images, manifestes venus de l'extérieur).</li>
+</ol>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 280" role="img" aria-label="Diagramme de flux de données avec frontières de confiance">
+  <rect class="gr" x="10" y="20" width="110" height="50" rx="10"/><text class="t tb" x="65" y="44">👤 clients</text><text class="t ts" x="65" y="60">Internet</text>
+  <rect class="gr" x="10" y="200" width="110" height="50" rx="10"/><text class="t tb" x="65" y="224">👩 admins</text><text class="t ts" x="65" y="240">kubectl</text>
+  <rect class="b" x="170" y="20" width="110" height="50" rx="10"/><text class="t tb" x="225" y="50">Ingress</text>
+  <rect class="cp" x="170" y="200" width="130" height="50" rx="10"/><text class="t tb" x="235" y="224">API server</text><text class="t ts" x="235" y="240">→ etcd</text>
+  <rect class="pd" x="330" y="20" width="130" height="50" rx="10"/><text class="t tb" x="395" y="44">front</text><text class="t ts" x="395" y="60">commandes</text>
+  <rect class="pu" x="510" y="20" width="160" height="50" rx="10"/><text class="t tb" x="590" y="44">postgres</text><text class="t ts" x="590" y="60">données clients</text>
+  <rect class="nd" x="330" y="110" width="130" height="50" rx="10"/><text class="t tb" x="395" y="134">node</text><text class="t ts" x="395" y="150">kubelet, runtime</text>
+  <rect class="gr" x="510" y="200" width="160" height="50" rx="10"/><text class="t tb" x="590" y="224">cloud</text><text class="t ts" x="590" y="240">IAM, métadonnées</text>
+  <path class="ln" d="M120,45 H166"/><path class="ln" d="M280,45 H326"/><path class="ln" d="M460,45 H506"/>
+  <path class="ln" d="M120,225 H166"/><path class="ln" d="M395,74 V106"/><path class="lnd" d="M300,225 C340,225 360,180 380,164"/><path class="lnd" d="M460,140 C520,140 560,170 580,196"/>
+  <path d="M145,5 V275" style="stroke:var(--d-red-s);stroke-width:1.6;fill:none;stroke-dasharray:6 5"/><path d="M490,5 V95" style="stroke:var(--d-red-s);stroke-width:1.6;fill:none;stroke-dasharray:6 5"/><path d="M320,90 H470" style="stroke:var(--d-red-s);stroke-width:1.6;fill:none;stroke-dasharray:6 5"/><path d="M490,180 H680" style="stroke:var(--d-red-s);stroke-width:1.6;fill:none;stroke-dasharray:6 5"/>
+  <text class="t ts tr" x="145" y="14">frontière</text>
+</svg>
+<figcaption>Les pointillés rouges marquent des changements de confiance : chacun doit être contrôlé.</figcaption>
+</figure>
+
+<h2>Le diagramme de flux de données (DFD)</h2>
+<p>Un <strong>DFD</strong> représente : des <strong>entités externes</strong> (utilisateurs, systèmes tiers), des <strong>processus</strong> (services), des <strong>stockages</strong> (bases, etcd, volumes), des <strong>flux</strong> (flèches) et des <strong>frontières de confiance</strong> (pointillés). Pour chaque flux qui traverse une frontière, on se pose les questions de <strong>STRIDE</strong> (6.2) : peut-on usurper l'identité ? altérer ? nier ? divulguer ? saturer ? élever ses privilèges ?</p>
+
+<h2>Les frontières et leurs gardiens</h2>
+<div class="table-wrap"><table>
+<tr><th>Frontière</th><th>Gardien principal</th></tr>
+<tr><td>Internet ↔ cluster</td><td>Ingress/Gateway (TLS, WAF), NetworkPolicy</td></tr>
+<tr><td>Utilisateur ↔ API</td><td>Authentification, RBAC, admission, audit</td></tr>
+<tr><td>Conteneur ↔ node</td><td>securityContext, Pod Security, seccomp, sandbox</td></tr>
+<tr><td>Workload ↔ API</td><td>ServiceAccount minimal, jeton lié ou absent</td></tr>
+<tr><td>Node ↔ control plane</td><td>Node authorizer, NodeRestriction, mTLS</td></tr>
+<tr><td>Namespace ↔ namespace</td><td>RBAC, NetworkPolicy, quotas</td></tr>
+<tr><td>Cluster ↔ cloud</td><td>IAM par workload, blocage des métadonnées</td></tr>
+<tr><td>Supply chain ↔ cluster</td><td>Signature, admission, registre de confiance</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Le <strong>conteneur n'est pas une frontière forte</strong> par défaut : le noyau est partagé.</li>
+<li>Le <strong>namespace n'est pas une frontière réseau</strong> sans NetworkPolicy.</li>
+<li>Les composants système (CNI, agents) qui tournent en privilégié <strong>traversent</strong> la frontière conteneur ↔ node par conception : ils doivent être de confiance.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Frontière de confiance = changement de niveau de confiance ; on y contrôle les flux.</li>
+<li>DFD : entités externes, processus, stockages, flux, frontières.</li>
+<li>Principales frontières : Internet, API, conteneur/node, node/control plane, namespaces, cloud, supply chain.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Chaque frontière a été protégée dans les domaines 1, 2, 3 et 5. La méthode STRIDE qui interroge ces flux est approfondie en <strong>6.2</strong>.</p></div>
+</main>
+</body>
+</html>

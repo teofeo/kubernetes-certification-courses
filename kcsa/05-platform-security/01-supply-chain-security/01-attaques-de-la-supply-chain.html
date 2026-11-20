@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les attaques de la supply chain · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/05-platform-security/01-supply-chain-security/01-attaques-de-la-supply-chain"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les attaques de la supply chain</h1>
+<p class="lead">La <strong>chaîne d'approvisionnement logicielle</strong> (supply chain), c'est tout ce qui mène du code source à ce qui tourne en production : dépendances, outils de build, CI, registre, manifestes. Chaque maillon peut être corrompu.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Inès raconte des cas réels : un outil de build compromis qui injectait une porte dérobée dans les binaires d'un éditeur (SolarWinds, 2020), un script de CI modifié qui exfiltrait les secrets de milliers de pipelines (Codecov, 2021), une bibliothèque de compression piégée par un mainteneur malveillant (xz-utils, 2024). « Dans aucun de ces cas, le code de l'application elle-même n'était en cause. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : sécuriser chaque maillon, et le prouver</span>
+<ul>
+<li><strong>Source</strong> : revue obligatoire, branches protégées, commits signés, comptes avec MFA.</li>
+<li><strong>Dépendances</strong> : versions verrouillées, sources de confiance, SCA, vigilance contre le <em>typosquatting</em> (paquets au nom presque identique) et la <em>dependency confusion</em>.</li>
+<li><strong>Build</strong> : environnement de build isolé, éphémère et reproductible ; secrets de CI au minimum.</li>
+<li><strong>Artefacts</strong> : images <strong>signées</strong>, accompagnées d'une <strong>provenance</strong> (qui, quoi, comment) et d'un <strong>SBOM</strong> (inventaire).</li>
+<li><strong>Déploiement</strong> : n'admettre que ce qui est signé et prouvé.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Maillons de la supply chain et attaques associées">
+  <rect class="gr" x="10" y="70" width="100" height="56" rx="10"/><text class="t tb" x="60" y="94">source</text><text class="t ts" x="60" y="112">Git</text>
+  <rect class="b" x="140" y="70" width="110" height="56" rx="10"/><text class="t tb" x="195" y="94">dépendances</text><text class="t ts" x="195" y="112">npm, pip, Go…</text>
+  <rect class="cp" x="280" y="70" width="100" height="56" rx="10"/><text class="t tb" x="330" y="94">build</text><text class="t ts" x="330" y="112">CI</text>
+  <rect class="pu" x="410" y="70" width="110" height="56" rx="10"/><text class="t tb" x="465" y="94">registre</text><text class="t ts" x="465" y="112">image</text>
+  <rect class="nd" x="550" y="70" width="120" height="56" rx="10"/><text class="t tb" x="610" y="94">déploiement</text><text class="t ts" x="610" y="112">cluster</text>
+  <path class="ln" d="M110,98 H136"/><path class="ln" d="M250,98 H276"/><path class="ln" d="M380,98 H406"/><path class="ln" d="M520,98 H546"/>
+  <text class="t ts tr" x="60" y="40">compte volé,</text><text class="t ts tr" x="60" y="56">commit piégé</text>
+  <text class="t ts tr" x="195" y="40">typosquatting,</text><text class="t ts tr" x="195" y="56">mainteneur malveillant</text>
+  <text class="t ts tr" x="330" y="40">outil de build</text><text class="t ts tr" x="330" y="56">compromis</text>
+  <text class="t ts tr" x="465" y="40">image remplacée</text><text class="t ts tr" x="465" y="56">sous le même tag</text>
+  <text class="t ts tr" x="610" y="40">manifeste</text><text class="t ts tr" x="610" y="56">modifié</text>
+  <text class="t ts tg" x="340" y="160">parades : revue, versions verrouillées, build isolé, signature, provenance, SBOM,</text>
+  <text class="t ts tg" x="340" y="178">admission des seules images signées par la CI</text>
+</svg>
+<figcaption>Une chaîne n'est pas plus solide que son maillon le plus faible.</figcaption>
+</figure>
+
+<h2>Les notions clés</h2>
+<div class="table-wrap"><table>
+<tr><th>Notion</th><th>Définition</th></tr>
+<tr><td><strong>SBOM</strong> (Software Bill of Materials)</td><td>Inventaire de tous les composants d'un logiciel (formats SPDX, CycloneDX)</td></tr>
+<tr><td><strong>Provenance</strong></td><td>Attestation décrivant comment l'artefact a été produit (source, builder, paramètres)</td></tr>
+<tr><td><strong>Attestation</strong></td><td>Affirmation signée sur un artefact (provenance, SBOM, résultat de scan)</td></tr>
+<tr><td><strong>SLSA</strong> (« salsa »)</td><td>Cadre de niveaux de maturité pour l'intégrité du build</td></tr>
+<tr><td><strong>in-toto</strong></td><td>Cadre (projet CNCF) pour décrire et vérifier les étapes d'une chaîne et leurs attestations</td></tr>
+<tr><td><strong>TUF</strong> (The Update Framework)</td><td>Cadre (projet CNCF) pour sécuriser la distribution de mises à jour</td></tr>
+</table></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un scan d'image ne protège pas contre une attaque de supply chain : le code malveillant n'a <strong>pas de CVE</strong>.</li>
+<li>Le <strong>typosquatting</strong> exploite une faute de frappe (<code>reqeusts</code> au lieu de <code>requests</code>).</li>
+<li>Le système de CI est une cible de choix : il possède des secrets et produit ce qui part en production.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Supply chain = source → dépendances → build → registre → déploiement.</li>
+<li>Parades : revue, verrouillage, build isolé, signature, provenance, SBOM, admission.</li>
+<li>Vocabulaire : SBOM, provenance, attestation, SLSA, in-toto, TUF.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Images sûres et scan</span> (1.5), <span class="spiral">🔁 code et dépendances</span> (1.6). La page suivante signe les images ; SBOM et SLSA reviennent sous l'angle de la conformité en 6.3.</p></div>
+</main>
+</body>
+</html>

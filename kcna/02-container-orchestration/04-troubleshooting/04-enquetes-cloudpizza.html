@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les enquêtes de CloudPizza · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/04-troubleshooting/04-enquetes-cloudpizza"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les enquêtes de CloudPizza</h1>
+<p class="lead">Six pannes réelles, six enquêtes. Pour chacune, essaie de deviner la cause avant de lire la solution.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le décor</span>
+<p>Un mois de production chez CloudPizza. Jade a tenu un carnet de bord de chaque incident. Le voici.</p>
+</div>
+
+<h2>🕵️ Enquête 1 : la nouvelle version qui ne démarre pas</h2>
+<pre><code class="sh">
+$ kubectl get pods -l app=front
+front-7c9d…   0/1   ImagePullBackOff   0   4m
+$ kubectl describe pod front-7c9d… | tail -3
+  Warning  Failed   kubelet  Failed to pull image "registry.cloudpizza.fr/front:3.2.0":
+           manifest unknown: manifest unknown
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Cause :</strong> le tag <code>3.2.0</code> n'existe pas dans le registre. La CI avait publié <code>3.2</code>. « manifest unknown » = image ou tag introuvable.</p>
+<p><strong>Correction :</strong> corriger le tag dans le Deployment. Si le message avait été « unauthorized », il aurait manqué un <code>imagePullSecret</code>.</p>
+<p><strong>Bonus :</strong> grâce au rolling update, les anciens Pods en 3.1 tournaient toujours. Le site n'a jamais été coupé.</p></details>
+
+<h2>🕵️ Enquête 2 : le service qui redémarre en boucle</h2>
+<pre><code class="sh">
+$ kubectl get pods -l app=commandes
+commandes-5d…   0/1   CrashLoopBackOff   7   12m
+$ kubectl logs commandes-5d… --previous
+KeyError: 'DATABASE_URL'
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Cause :</strong> la nouvelle version lit une variable <code>DATABASE_URL</code> que personne n'a ajoutée au ConfigMap. L'application plante au démarrage.</p>
+<p><strong>Correction :</strong> ajouter la clé au ConfigMap, puis relancer les Pods (<code>kubectl rollout restart deploy/commandes</code>), car les variables d'environnement ne sont lues qu'au démarrage.</p></details>
+
+<h2>🕵️ Enquête 3 : le Pod qui attend pour toujours</h2>
+<pre><code class="sh">
+$ kubectl get pods -l app=cuisine
+cuisine-6c…   0/1   Pending   0   25m
+$ kubectl describe pod cuisine-6c… | grep -A2 Events
+  Warning  FailedScheduling  0/3 nodes are available: 3 Insufficient memory.
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Cause :</strong> Malik a écrit <code>memory: 16Gi</code> au lieu de <code>1Gi</code> dans les requests. Aucun node n'a 16 Gio de libre.</p>
+<p><strong>Correction :</strong> corriger la request. Si le besoin était réel : ajouter des nodes, ou activer le Cluster Autoscaler.</p></details>
+
+<h2>🕵️ Enquête 4 : tout est vert, mais le site renvoie 503</h2>
+<pre><code class="sh">
+$ kubectl get pods -l app=paiement
+paiement-8f…   1/1   Running   0   2h          # tout va bien…
+$ kubectl get endpointslices -l kubernetes.io/service-name=paiement
+NAME             ENDPOINTS
+paiement-x2k9    &lt;unset&gt;                       # …mais le Service n'a aucun Pod derrière lui !
+$ kubectl get svc paiement -o jsonpath='{.spec.selector}'
+{"app":"payment"}
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Cause :</strong> le selector du Service cherche <code>app=payment</code>, alors que les Pods sont étiquetés <code>app=paiement</code>. Les Pods sont sains, mais personne ne les trouve.</p>
+<p><strong>Correction :</strong> aligner le selector et les labels. Leçon : quand les Pods vont bien, on regarde le <strong>Service et ses endpoints</strong>.</p></details>
+
+<h2>🕵️ Enquête 5 : les redémarrages mystérieux de la mi-temps</h2>
+<pre><code class="sh">
+$ kubectl get pods -l app=livraison
+livraison-4a…   1/1   Running   5 (3m ago)   1d
+$ kubectl describe pod livraison-4a… | grep -A3 "Last State"
+    Last State:  Terminated
+      Reason:    OOMKilled
+      Exit Code: 137
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Cause :</strong> à chaque pic de commandes, <code>livraison</code> dépasse sa limite de 256 Mi et le noyau le tue. Le Pod redémarre, d'où les 5 redémarrages.</p>
+<p><strong>Correction :</strong> mesurer la consommation réelle (<code>kubectl top</code>, monitoring), augmenter la limite (et la request), et vérifier qu'il n'y a pas de fuite mémoire. Un HPA peut aussi répartir la charge sur plus de Pods.</p></details>
+
+<h2>🕵️ Enquête 6 : la moitié des Pods a disparu</h2>
+<pre><code class="sh">
+$ kubectl get nodes
+NAME   STATUS     ROLES    AGE
+w1     Ready      &lt;none&gt;   90d
+w2     NotReady   &lt;none&gt;   90d
+$ kubectl get pods -o wide | grep w2
+commandes-7d…   1/1   Terminating   0   3d   w2
+</code></pre>
+<details><summary><strong>Voir la solution</strong></summary>
+<p><strong>Cause :</strong> le node w2 ne répond plus (VM arrêtée par le fournisseur). Ses Pods sont marqués pour suppression, et leurs controllers les ont déjà recréés sur w1.</p>
+<p><strong>Correction :</strong> examiner le node (<code>describe node</code>, console du cloud, état du kubelet). Leçon : grâce aux Deployments et à l'<strong>anti-affinité</strong>, le service a continué. Un Pod « nu » aurait été perdu.</p></details>
+
+<div class="box retenir"><span class="box-title">📌 À retenir : le réflexe par symptôme</span>
+<div class="table-wrap"><table>
+<tr><th>Symptôme</th><th>Premier réflexe</th></tr>
+<tr><td>ImagePullBackOff</td><td>Events : tag, nom, identifiants du registre</td></tr>
+<tr><td>CrashLoopBackOff</td><td><code>logs --previous</code></td></tr>
+<tr><td>Pending</td><td>Events : <code>FailedScheduling</code>, PVC</td></tr>
+<tr><td>Running mais injoignable</td><td>Endpoints du Service, labels, readiness</td></tr>
+<tr><td>Redémarrages + code 137</td><td>OOMKilled : limits mémoire</td></tr>
+<tr><td>Pods qui disparaissent</td><td><code>get nodes</code> : node NotReady ?</td></tr>
+</table></div></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Ces enquêtes ont mobilisé presque tout le cours : images, ConfigMaps, requests, Services, labels, limits, nodes. 🎉 Fin du <strong>domaine 2</strong> ! Ici, on a enquêté sur les <em>objets</em> du cluster. Dans le domaine 3, on apprendra à déboguer l'<em>application</em> elle-même, de l'intérieur. <span class="spiral">🔁 On y revient</span> en CKA, où le troubleshooting représente 30 % de l'examen. Envie de mener l'enquête toi-même, étape par étape ? Essaie les <a href="../../../cloudpizza/enquetes.html">enquêtes interactives</a>.</p></div>
+</main>
+</body>
+</html>

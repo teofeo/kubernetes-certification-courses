@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pod Security · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/03-security/04-pod-security"></script>
+</head>
+<body>
+<main class="content">
+<h1>Pod Security</h1>
+<p class="lead">Limiter ce qu'un conteneur peut faire sur son node. Le <code>securityContext</code> règle chaque Pod, et les Pod Security Standards imposent un niveau minimum à tout un namespace.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Un audit révèle que le conteneur <code>front</code> tourne en <code>root</code>, et qu'un vieux Pod de test est en mode <code>privileged</code> (il a quasiment tous les droits sur son node). Si une faille est exploitée dans le <code>front</code>, l'attaquant pourrait s'échapper du conteneur.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : deux niveaux</span>
+<ul>
+<li>Le <strong><code>securityContext</code></strong>, au niveau du Pod ou du conteneur, <strong>réduit les privilèges</strong> : utilisateur non-root, système de fichiers en lecture seule, retrait des <em>capabilities</em> Linux, interdiction de l'escalade de privilèges, profil <em>seccomp</em>.</li>
+<li>Les <strong>Pod Security Standards</strong> (PSS) définissent <strong>trois niveaux</strong> de politique. Le contrôleur d'admission intégré <strong>Pod Security Admission</strong> (PSA) les applique <strong>par namespace</strong>, grâce à des labels.</li>
+</ul>
+</div>
+
+<h2>Les trois niveaux des Pod Security Standards</h2>
+<div class="table-wrap"><table>
+<tr><th>Niveau</th><th>Ce qu'il autorise</th><th>Pour qui ?</th></tr>
+<tr><td><strong>Privileged</strong></td><td>Tout, aucune restriction.</td><td>Composants système de confiance (CNI, agents de stockage).</td></tr>
+<tr><td><strong>Baseline</strong></td><td>Bloque les escalades connues : pas de <code>privileged</code>, pas de <code>hostNetwork</code>, pas de <code>hostPath</code>…</td><td>La plupart des applications, en minimum.</td></tr>
+<tr><td><strong>Restricted</strong></td><td>Durcissement maximal : non-root obligatoire, capabilities retirées, seccomp, pas d'escalade de privilèges.</td><td>Les applications sensibles. C'est la cible idéale.</td></tr>
+</table></div>
+<p>Trois <strong>modes</strong> par namespace : <code>enforce</code> (refuser), <code>audit</code> (noter dans le journal d'audit), <code>warn</code> (avertir l'utilisateur).</p>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudpizza
+  labels:
+    pod-security.kubernetes.io/enforce: restricted   # refuser tout Pod non conforme
+    pod-security.kubernetes.io/warn: restricted      # et prévenir celui qui essaie
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: front
+  namespace: cloudpizza
+spec:
+  securityContext:
+    runAsNonRoot: true               # interdit de démarrer en root
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault           # filtre des appels système par défaut
+  containers:
+  - name: web
+    image: registry.cloudpizza.fr/front:3.1
+    securityContext:
+      allowPrivilegeEscalation: false   # pas de « sudo » possible
+      readOnlyRootFilesystem: true      # impossible de modifier les fichiers de l'image
+      capabilities:
+        drop: ["ALL"]                   # retirer tous les super-pouvoirs Linux
+</code></pre>
+<pre><code class="sh">
+$ kubectl apply -f pod-privilegie.yaml -n cloudpizza
+Error from server (Forbidden): pods "test" is forbidden: violates PodSecurity "restricted:latest":
+privileged (container "test" must not set securityContext.privileged=true), ...
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Trois niveaux de Pod Security">
+  <rect class="rd" x="20" y="40" width="200" height="80" rx="10"/><text class="t tb tr" x="120" y="70">Privileged</text><text class="t ts" x="120" y="92">aucune restriction</text>
+  <rect class="pd" x="240" y="40" width="200" height="80" rx="10"/><text class="t tb to" x="340" y="70">Baseline</text><text class="t ts" x="340" y="92">bloque les abus connus</text>
+  <rect class="nd" x="460" y="40" width="200" height="80" rx="10"/><text class="t tb tg" x="560" y="70">Restricted</text><text class="t ts" x="560" y="92">durcissement maximal</text>
+  <path class="ln" d="M40,145 H640"/><text class="t ts" x="340" y="165">de plus en plus sécurisé →</text>
+</svg>
+<figcaption>On applique le niveau le plus strict que l'application supporte.</figcaption>
+</figure>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>PodSecurityPolicy (PSP) a été supprimée</strong> en Kubernetes 1.25. Son remplaçant intégré est <strong>Pod Security Admission</strong>.</li>
+<li>PSA s'applique <strong>par namespace</strong>, via des <strong>labels</strong>, pas par Pod.</li>
+<li><code>runAsNonRoot</code> vérifie seulement que l'utilisateur n'est pas root : l'image doit prévoir un utilisateur non-root.</li>
+<li>Pour des règles plus fines (registres autorisés, labels obligatoires), on ajoute Kyverno ou OPA Gatekeeper.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>securityContext</code> : <code>runAsNonRoot</code>, <code>readOnlyRootFilesystem</code>, <code>allowPrivilegeEscalation: false</code>, <code>capabilities.drop</code>, seccomp.</li>
+<li><strong>Pod Security Standards</strong> : <strong>Privileged</strong>, <strong>Baseline</strong>, <strong>Restricted</strong>.</li>
+<li><strong>Pod Security Admission</strong> : labels de namespace, modes <code>enforce</code> / <code>audit</code> / <code>warn</code>.</li>
+<li>PSP a été retirée en 1.25.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les capabilities et seccomp viennent du noyau Linux <span class="spiral">🔁 namespaces et cgroups</span>. PSA est un <strong>contrôleur d'admission</strong> <span class="spiral">🔁 page précédente</span>. Les Pods sont durcis. Mais tous peuvent encore parler à <code>postgres</code>… Dernière page : le pare-feu des Pods.</p></div>
+</main>
+</body>
+</html>

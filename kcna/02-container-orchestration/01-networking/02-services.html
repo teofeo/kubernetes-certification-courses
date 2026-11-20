@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Les Services · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/01-networking/02-services"></script>
+</head>
+<body>
+<main class="content">
+<h1>Les Services</h1>
+<p class="lead">Les Pods vont et viennent, leurs IP changent. Le Service, lui, reste : une adresse stable et un répartiteur de charge devant un groupe de Pods.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Le <code>front</code> doit appeler l'API <code>commandes</code>, qui a 3 Pods dont les IP changent au gré des mises à jour et de l'autoscaling. Et les clients sur Internet doivent pouvoir joindre le <code>front</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un <strong>Service</strong> fournit :</p>
+<ul>
+<li>une <strong>adresse IP virtuelle stable</strong> (la <em>ClusterIP</em>) et un <strong>nom DNS stable</strong> ;</li>
+<li>une <strong>répartition de charge</strong> vers les Pods qui correspondent à son <strong>selector</strong> (par labels).</li>
+</ul>
+<p>Kubernetes tient à jour la liste des IP des Pods <strong>prêts</strong> (readiness) dans des objets <strong>EndpointSlice</strong>. Sur chaque node, <strong>kube-proxy</strong> programme les règles qui redirigent le trafic de l'IP du Service vers l'un de ces Pods.</p>
+</div>
+
+<div class="box analogy"><span class="box-title">☎️ L'analogie</span>
+<p>Le Service, c'est le <strong>numéro du standard</strong> de CloudPizza. Les clients appellent toujours le même numéro, et le standard transfère à un employé disponible. Les employés peuvent changer, le numéro reste.</p></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Service répartissant vers des Pods">
+  <rect class="pd" x="20" y="85" width="120" height="56" rx="10"/><text class="t tb" x="80" y="110">front</text><text class="t ts" x="80" y="128">appelle</text>
+  <rect class="nd" x="200" y="70" width="200" height="86" rx="12"/><text class="t tb" x="300" y="96">Service commandes</text>
+  <text class="t ts tm" x="300" y="116">10.96.45.12:80</text><text class="t ts tm" x="300" y="134">selector app=commandes</text>
+  <rect class="pd" x="470" y="20" width="190" height="44" rx="8"/><text class="t ts tm" x="565" y="47">10.244.1.7:8080 ✓</text>
+  <rect class="pd" x="470" y="92" width="190" height="44" rx="8"/><text class="t ts tm" x="565" y="119">10.244.2.9:8080 ✓</text>
+  <rect class="gr" x="470" y="164" width="190" height="44" rx="8"/><text class="t ts tm" x="565" y="185">10.244.2.3 ✗</text><text class="t ts" x="565" y="200">pas prêt (readiness)</text>
+  <path class="ln" d="M140,113 H196"/>
+  <path class="ln" d="M400,100 L466,45"/><path class="ln" d="M400,113 H466"/><path class="lnd" d="M400,126 L466,180" style="opacity:.4"/>
+</svg>
+<figcaption>Le Service reste fixe. Seuls les Pods prêts (readiness OK) reçoivent du trafic.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: v1
+kind: Service
+metadata:
+  name: commandes
+spec:
+  type: ClusterIP            # le type par défaut : accessible uniquement dans le cluster
+  selector:
+    app: commandes           # les Pods ciblés
+  ports:
+  - port: 80                 # le port du Service (celui qu'on appelle)
+    targetPort: 8080         # le port du conteneur (où l'application écoute)
+</code></pre>
+<pre><code class="sh">
+$ kubectl get svc commandes
+NAME        TYPE        CLUSTER-IP    PORT(S)
+commandes   ClusterIP   10.96.45.12   80/TCP
+
+$ kubectl get endpointslices -l kubernetes.io/service-name=commandes
+NAME              ADDRESSTYPE   PORTS   ENDPOINTS
+commandes-x8k2d   IPv4          8080    10.244.1.7,10.244.2.9     # les Pods prêts
+</code></pre>
+
+<h2>Les types de Services</h2>
+<div class="table-wrap"><table>
+<tr><th>Type</th><th>Accessible depuis</th><th>Usage chez CloudPizza</th></tr>
+<tr><td><strong>ClusterIP</strong> (défaut)</td><td>L'intérieur du cluster uniquement</td><td><code>commandes</code>, <code>paiement</code>, <code>postgres</code></td></tr>
+<tr><td><strong>NodePort</strong></td><td>L'IP de <em>chaque</em> node, sur un port fixe entre <strong>30000 et 32767</strong></td><td>Tests, environnements sans load balancer</td></tr>
+<tr><td><strong>LoadBalancer</strong></td><td>Internet, via un load balancer externe (créé par le cloud)</td><td>Exposer <code>front</code></td></tr>
+<tr><td><strong>ExternalName</strong></td><td>Un alias DNS vers un nom externe (CNAME), sans proxy</td><td><code>banque</code> → <code>api.banque.example</code></td></tr>
+</table></div>
+<p>Les types s'empilent : un LoadBalancer crée aussi un NodePort et une ClusterIP.</p>
+<p>Cas particulier : un <strong>headless Service</strong> (<code>clusterIP: None</code>) n'a pas d'IP virtuelle. Le DNS renvoie directement les IP des Pods. C'est ce qu'utilisent les StatefulSets pour donner un nom à chaque Pod.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong><code>port</code> ≠ <code>targetPort</code></strong> : le port du Service et le port du conteneur.</li>
+<li><strong>Un selector qui ne correspond à aucun Pod donne un Service sans endpoints</strong> : il ne répond pas. C'est la première chose à vérifier.</li>
+<li><strong>ClusterIP n'est pas joignable depuis l'extérieur</strong> du cluster.</li>
+<li>Un Pod non prêt (readiness en échec) est <strong>retiré des endpoints</strong>, mais pas tué.</li>
+<li>La ClusterIP est <strong>virtuelle</strong> : aucune interface ne la porte, ce sont les règles de kube-proxy qui la font exister. On ne peut pas la « pinger » de façon fiable.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Un Service = <strong>IP et nom stables</strong> + <strong>répartition de charge</strong> vers les Pods sélectionnés par labels.</li>
+<li>Les Pods prêts sont listés dans les <strong>EndpointSlices</strong>, et kube-proxy programme les règles.</li>
+<li>Types : <strong>ClusterIP</strong> (défaut, interne), <strong>NodePort</strong> (30000-32767), <strong>LoadBalancer</strong> (externe), <strong>ExternalName</strong> (alias DNS).</li>
+<li><strong>Headless</strong> (<code>clusterIP: None</code>) : le DNS renvoie directement les Pods.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu retrouves les <strong>labels et selectors</strong> <span class="spiral">🔁 Administration</span>, la <strong>readinessProbe</strong> <span class="spiral">🔁 Le Pod</span> et <strong>kube-proxy</strong> <span class="spiral">🔁 Worker nodes</span>. Le <code>front</code> n'appelle pas <code>10.96.45.12</code> mais simplement <code>http://commandes</code>. Comment ce nom est-il résolu ? Grâce au <strong>DNS</strong> du cluster.</p></div>
+</main>
+</body>
+</html>

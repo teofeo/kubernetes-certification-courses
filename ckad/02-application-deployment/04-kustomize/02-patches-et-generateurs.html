@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patches et générateurs · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/04-kustomize/02-patches-et-generateurs"></script>
+</head>
+<body>
+<main class="content">
+<h1>Patches et générateurs</h1>
+<p class="lead">Quand les transformations simples ne suffisent pas, on <strong>patche</strong> une partie d'un manifeste. Et les <strong>générateurs</strong> créent ConfigMaps et Secrets avec un suffixe qui relance les Pods à chaque changement.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>En prod, <code>fidelite</code> a besoin de plus de mémoire et d'une variable <code>MODE=prod</code>. Et chaque fois que le marketing change les règles, il faut penser à relancer les Pods. Malik : « Un patch pour la mémoire, un générateur pour la configuration : le nom du ConfigMap change avec son contenu, donc le Deployment se met à jour tout seul. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : patcher et générer</span>
+<ul>
+<li><code>patches</code> : un patch « strategic merge » (un morceau du manifeste, qui se fusionne) ou un patch JSON 6902 (opérations <code>add</code>, <code>replace</code>, <code>remove</code>), dans un fichier ou en ligne, avec une <code>target</code> éventuelle.</li>
+<li><code>configMapGenerator</code> / <code>secretGenerator</code> : créent un ConfigMap ou un Secret à partir de <code>literals</code>, <code>files</code> ou <code>envs</code>.</li>
+<li>Le nom généré reçoit un <strong>suffixe de hachage</strong> (<code>fidelite-config-7h2k9m4c5t</code>) ; Kustomize met à jour les références. Contenu modifié → nouveau nom → nouveau rollout.</li>
+<li><code>generatorOptions: { disableNameSuffixHash: true }</code> désactive le suffixe.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Générateur et suffixe de hachage">
+  <rect class="cp" x="10" y="40" width="180" height="60" rx="8"/><text class="t tb" x="100" y="63">configMapGenerator</text><text class="t ts" x="100" y="81">TAUX=12</text>
+  <rect class="nd" x="230" y="40" width="200" height="60" rx="8"/><text class="t ts" x="330" y="63">ConfigMap</text><text class="t ts tm" x="330" y="81">fidelite-config-7h2k9m</text>
+  <rect class="pd" x="470" y="40" width="200" height="60" rx="8"/><text class="t ts" x="570" y="63">Deployment</text><text class="t ts" x="570" y="81">référence mise à jour → rollout</text>
+  <path class="ln" d="M190,70 H227"/><path class="ln" d="M430,70 H467"/>
+  <text class="t ts" x="340" y="130">contenu modifié = nouveau suffixe = nouveaux Pods</text>
+</svg>
+<figcaption>Le suffixe transforme un changement de configuration en changement de template.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+- ../../base
+configMapGenerator:
+- name: fidelite-config
+  literals:
+  - TAUX=12
+  - MODE=prod
+  files:
+  - regles.yaml
+patches:
+- path: memoire.yaml                       # strategic merge
+- target: { kind: Deployment, name: fidelite }
+  patch: |-
+    - op: replace
+      path: /spec/template/spec/containers/0/image
+      value: registry.cloudpizza.fr/fidelite:1.1
+</code></pre>
+<p class="code-label">memoire.yaml</p>
+<pre><code class="yaml">
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fidelite                          # identifie la cible
+spec:
+  template:
+    spec:
+      containers:
+      - name: fidelite                    # fusion par nom de conteneur
+        resources:
+          limits: { memory: 768Mi }
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k kustomize overlays/prod | grep -B2 -A8 "kind: ConfigMap"     # le nom avec suffixe
+$ k kustomize overlays/prod | grep -A3 "limits"                  # le patch est-il appliqué ?
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (6 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · dossier /opt/course/19/overlays/prod</div>
+<p>Ajoute à l'overlay un ConfigMap généré <code>fidelite-flags</code> avec <code>BONUS=on</code>, et un patch qui passe le Deployment <code>fidelite</code> à 4 réplicas et ajoute la limit mémoire <code>512Mi</code> au conteneur <code>fidelite</code>. Vérifie le rendu.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="yaml">
+# kustomization.yaml (ajouts)
+configMapGenerator:
+- name: fidelite-flags
+  literals:
+  - BONUS=on
+patches:
+- path: prod-patch.yaml
+---
+# prod-patch.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fidelite
+spec:
+  replicas: 4
+  template:
+    spec:
+      containers:
+      - name: fidelite
+        resources:
+          limits: { memory: 512Mi }
+</code></pre>
+<pre><code class="sh">
+$ k kustomize /opt/course/19/overlays/prod | grep -E "fidelite-flags|replicas|memory"
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un patch strategic merge sans <code>metadata.name</code> correct : rien n'est patché (ou erreur « no matches »).</li>
+<li>Patch JSON : le chemin utilise des index (<code>/containers/0</code>) ; l'ordre des conteneurs compte.</li>
+<li>Référencer un ConfigMap généré par son nom avec suffixe dans un fichier : Kustomize ne gère que les références dans les ressources qu'il traite.</li>
+<li><code>patchesStrategicMerge</code> et <code>patchesJson6902</code> : anciens champs dépréciés, remplacés par <code>patches</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>patches</code> : strategic merge (fichier partiel) ou JSON 6902 (opérations).</li>
+<li><code>configMapGenerator</code> / <code>secretGenerator</code> + suffixe de hachage = rollout automatique.</li>
+<li>Toujours vérifier le rendu avec <code>kubectl kustomize</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>🎉 Fin du domaine 2 ! <code>fidelite</code> se déploie proprement. Il reste à l'exposer : Services, Ingress et NetworkPolicies (domaine 5).</p></div>
+</main>
+</body>
+</html>

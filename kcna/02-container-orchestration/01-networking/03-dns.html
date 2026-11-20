@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le DNS du cluster · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/01-networking/03-dns"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le DNS du cluster</h1>
+<p class="lead">Dans un cluster, on n'écrit jamais d'adresse IP : on appelle les Services par leur nom. C'est CoreDNS qui fait la traduction.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Dans le code du <code>front</code>, Malik a écrit <code>http://commandes/api/v1/orders</code>. Ça marche. Mais depuis le namespace <code>recette</code>, il veut appeler le <code>paiement</code> de production, et ce nom court ne fonctionne plus. Pourquoi ?</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Kubernetes fournit un <strong>serveur DNS interne</strong>, aujourd'hui <strong>CoreDNS</strong> (projet gradué de la CNCF), qui tourne en général dans <code>kube-system</code>. Chaque Service reçoit automatiquement un nom :</p>
+<p style="text-align:center"><code>&lt;service&gt;.&lt;namespace&gt;.svc.cluster.local</code></p>
+<p>Chaque Pod est configuré (fichier <code>/etc/resolv.conf</code>) pour utiliser CoreDNS, avec des <strong>domaines de recherche</strong> qui permettent les noms courts :</p>
+<ul>
+<li>Dans le <strong>même namespace</strong> : <code>commandes</code> suffit.</li>
+<li>Depuis un <strong>autre namespace</strong> : <code>paiement.cloudpizza</code> (ou le nom complet).</li>
+</ul>
+</div>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ kubectl exec -n cloudpizza front-5d8… -- cat /etc/resolv.conf
+nameserver 10.96.0.10                                    # l'IP du Service de CoreDNS
+search cloudpizza.svc.cluster.local svc.cluster.local cluster.local
+# « commandes » est essayé comme commandes.cloudpizza.svc.cluster.local, puis…
+
+$ kubectl exec -n cloudpizza front-5d8… -- nslookup commandes
+Name:    commandes.cloudpizza.svc.cluster.local
+Address: 10.96.45.12                                     # la ClusterIP du Service
+
+$ kubectl exec -n recette front-9a1… -- nslookup paiement.cloudpizza
+Name:    paiement.cloudpizza.svc.cluster.local           # autre namespace : on l'ajoute au nom
+</code></pre>
+
+<h2>🗺️ Le schéma : lire un nom DNS</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 160" role="img" aria-label="Décomposition d'un nom DNS de Service">
+  <rect class="pd" x="20" y="40" width="130" height="50" rx="8"/><text class="t tb" x="85" y="70">paiement</text>
+  <rect class="nd" x="160" y="40" width="130" height="50" rx="8"/><text class="t tb" x="225" y="70">cloudpizza</text>
+  <rect class="cp" x="300" y="40" width="80" height="50" rx="8"/><text class="t tb" x="340" y="70">svc</text>
+  <rect class="gr" x="390" y="40" width="160" height="50" rx="8"/><text class="t tb" x="470" y="70">cluster.local</text>
+  <text class="t ts" x="85" y="115">le Service</text><text class="t ts" x="225" y="115">le namespace</text><text class="t ts" x="340" y="115">« c'est un Service »</text><text class="t ts" x="470" y="115">le domaine du cluster</text>
+  <text class="t ts" x="615" y="70">→ 10.96.x.x</text>
+</svg>
+<figcaption>Le nom complet (FQDN) fonctionne depuis n'importe quel namespace.</figcaption>
+</figure>
+
+<h2>Les autres enregistrements</h2>
+<ul>
+<li><strong>Service normal</strong> : le nom renvoie la <strong>ClusterIP</strong>.</li>
+<li><strong>Headless Service</strong> : le nom renvoie <strong>les IP de tous les Pods</strong> prêts.</li>
+<li><strong>Pods d'un StatefulSet</strong> (avec un headless Service) : chaque Pod a son nom, par exemple <code>postgres-0.postgres.cloudpizza.svc.cluster.local</code>. L'application peut ainsi viser précisément l'instance principale.</li>
+<li><strong>ExternalName</strong> : le nom renvoie un alias (CNAME) vers un nom externe.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Le nom court ne marche que dans le même namespace.</strong> Ailleurs : <code>service.namespace</code>.</li>
+<li>Le domaine <code>cluster.local</code> est la valeur <strong>par défaut</strong>, il peut être changé.</li>
+<li><strong>CoreDNS a remplacé kube-dns</strong> (l'ancien serveur DNS de Kubernetes).</li>
+<li>Si CoreDNS tombe, les applications ne trouvent plus leurs dépendances. Les symptômes ressemblent à une panne réseau générale.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>CoreDNS</strong> est le DNS du cluster.</li>
+<li>Format : <code>&lt;service&gt;.&lt;namespace&gt;.svc.cluster.local</code>.</li>
+<li>Nom court dans le même namespace, <code>service.namespace</code> depuis un autre.</li>
+<li>Headless : le DNS renvoie les IP des Pods. StatefulSet : un nom par Pod (<code>postgres-0.postgres</code>).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu avais vu CoreDNS dans <code>kube-system</code> <span class="spiral">🔁 Le control plane</span>, et les noms stables du StatefulSet <span class="spiral">🔁 DaemonSet et StatefulSet</span>. À l'intérieur, tout est réglé. Mais comment un client sur son téléphone arrive-t-il jusqu'au <code>front</code> avec une belle adresse <code>https://cloudpizza.fr</code> ? Page suivante : <strong>Ingress et Gateway API</strong>.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Le déni de service · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/04-kubernetes-threat-model/07-denial-of-service/01-deni-de-service"></script>
+</head>
+<body>
+<main class="content">
+<h1>Le déni de service</h1>
+<p class="lead">La disponibilité fait partie de la sécurité. Un déni de service (DoS) épuise une ressource (CPU, mémoire, disque, processus, API, réseau, budget) jusqu'à rendre le service inutilisable, volontairement ou par accident.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Étape ⑦ : le mineur, sans limites, a consommé 16 cœurs du node <code>w2</code>. Le service <code>paiement</code>, sur le même node, a commencé à expirer. Les clients n'ont pas pu payer pendant 40 minutes un vendredi soir.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : chaque ressource partagée doit avoir un plafond</span>
+<div class="table-wrap"><table>
+<tr><th>Ressource épuisée</th><th>Exemple</th><th>Plafond</th></tr>
+<tr><td>CPU / mémoire du node</td><td>Mineur, fuite mémoire</td><td><code>limits</code>, LimitRange, ResourceQuota, QoS</td></tr>
+<tr><td>Processus (PID)</td><td>Fork bomb</td><td>Limite de PIDs par Pod (<code>podPidsLimit</code> du kubelet)</td></tr>
+<tr><td>Disque du node</td><td>Logs ou fichiers temporaires sans fin</td><td><code>ephemeral-storage</code> en requests/limits, rotation des logs</td></tr>
+<tr><td>API server</td><td>Client qui inonde l'API, watch massifs</td><td>API Priority and Fairness, limites côté client</td></tr>
+<tr><td>etcd</td><td>Des milliers d'objets ou de gros objets</td><td>ResourceQuota sur le nombre d'objets, taille max des objets</td></tr>
+<tr><td>Applications exposées</td><td>Flood HTTP depuis Internet</td><td>Rate limiting sur l'Ingress/Gateway, WAF, protection DDoS du cloud</td></tr>
+<tr><td>Budget cloud</td><td>Autoscaling sans plafond (« denial of wallet »)</td><td><code>maxReplicas</code> du HPA, limites du Cluster Autoscaler, quotas</td></tr>
+</table></div>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 200" role="img" aria-label="Un Pod sans limites affame ses voisins">
+  <rect class="nd" x="10" y="20" width="320" height="160" rx="12"/><text class="t tb" x="170" y="44">node w2 · sans limits</text>
+  <rect class="rd" x="25" y="60" width="210" height="100" rx="8"/><text class="t tb" x="130" y="104">mineur</text><text class="t ts" x="130" y="124">16 cœurs</text>
+  <rect class="pd" x="245" y="60" width="70" height="100" rx="8"/><text class="t ts" x="280" y="104">paiement</text><text class="t ts tr" x="280" y="124">⏱ timeout</text>
+  <rect class="nd" x="350" y="20" width="320" height="160" rx="12"/><text class="t tb" x="510" y="44">node w2 · avec limits + quota</text>
+  <rect class="rd" x="365" y="60" width="80" height="100" rx="8"/><text class="t ts" x="405" y="104">mineur</text><text class="t ts" x="405" y="124">500m max</text>
+  <rect class="pd" x="455" y="60" width="200" height="100" rx="8"/><text class="t tb" x="555" y="104">paiement</text><text class="t ts tg" x="555" y="124">✅ ses requests garanties</text>
+</svg>
+<figcaption>Les limits ne bloquent pas l'attaquant, elles l'empêchent de nuire aux autres.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: front
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: front }
+  minReplicas: 3
+  maxReplicas: 20                # plafond : un flood ne crée pas 500 Pods (ni 500 nodes)
+  metrics:
+  - type: Resource
+    resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+# dans chaque conteneur
+    resources:
+      requests: { cpu: "200m", memory: "256Mi", ephemeral-storage: "100Mi" }
+      limits:   { cpu: "1",    memory: "512Mi", ephemeral-storage: "1Gi" }
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un Pod <strong>BestEffort</strong> (sans requests ni limits) est le premier expulsé… mais avant cela il peut affamer les autres.</li>
+<li>Le DoS peut viser le <strong>control plane</strong> : APF protège l'API server, les quotas d'objets protègent etcd.</li>
+<li>L'autoscaling sans plafond transforme une attaque en <strong>facture</strong>.</li>
+<li>Un PodDisruptionBudget protège contre les interruptions <strong>volontaires</strong> (drain), pas contre un DoS.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Plafonner chaque ressource partagée : CPU, mémoire, PIDs, disque éphémère, objets, requêtes API.</li>
+<li>Outils : limits, LimitRange, ResourceQuota, podPidsLimit, APF, rate limiting, maxReplicas.</li>
+<li>Disponibilité = pilier de la sécurité (le « A » de la triade CIA).</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 Quotas et limites</span> (3.6), <span class="spiral">🔁 API server et APF</span> (2.1), <span class="spiral">🔁 autoscaling</span> (KCNA). Le domaine 6 montre comment prouver tout ce travail.</p></div>
+</main>
+</body>
+</html>

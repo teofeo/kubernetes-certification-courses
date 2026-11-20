@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Historique, pause et rollback · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/02-application-deployment/02-rolling-updates/02-historique-et-rollback"></script>
+</head>
+<body>
+<main class="content">
+<h1>Historique, pause et rollback</h1>
+<p class="lead">Chaque modification du template crée une révision. On peut lister l'historique, revenir à une révision précise, et mettre un rollout en pause pour enchaîner plusieurs changements.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La 1.2 de <code>fidelite</code> calcule mal les bonus du mardi. Sofia : « Retour à la version d'avant, tout de suite. » Nora tape <code>kubectl rollout undo</code>. Puis : « Et si je voulais revenir à la 1.0 ? » Malik : <code>rollout history</code>, puis <code>--to-revision</code>.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : des révisions numérotées</span>
+<ul>
+<li>Révision = un ReplicaSet gardé (annotation <code>deployment.kubernetes.io/revision</code>). Nombre conservé : <code>revisionHistoryLimit</code> (10).</li>
+<li><code>rollout history</code> liste ; <code>--revision=N</code> détaille une révision.</li>
+<li><code>rollout undo</code> revient à la révision précédente ; <code>--to-revision=N</code> à une révision précise. Le retour crée une <strong>nouvelle</strong> révision.</li>
+<li><code>rollout pause</code> : les changements s'accumulent sans déployer ; <code>rollout resume</code> les applique en un seul rollout.</li>
+<li>CHANGE-CAUSE : l'annotation <code>kubernetes.io/change-cause</code> (l'ancienne option <code>--record</code> est dépréciée).</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 130" role="img" aria-label="Révisions et rollback">
+  <rect class="gr" x="20" y="40" width="120" height="44" rx="8"/><text class="t ts" x="80" y="60">rév. 1</text><text class="t ts" x="80" y="76">1.0</text>
+  <rect class="gr" x="180" y="40" width="120" height="44" rx="8"/><text class="t ts" x="240" y="60">rév. 2</text><text class="t ts" x="240" y="76">1.1</text>
+  <rect class="rd" x="340" y="40" width="120" height="44" rx="8"/><text class="t ts" x="400" y="60">rév. 3</text><text class="t ts" x="400" y="76">1.2 (bug)</text>
+  <rect class="nd" x="500" y="40" width="160" height="44" rx="8"/><text class="t ts" x="580" y="60">rév. 4</text><text class="t ts" x="580" y="76">= contenu de la rév. 2</text>
+  <path class="ln" d="M140,62 H177"/><path class="ln" d="M300,62 H337"/><path class="ln" d="M460,62 H497"/>
+  <path class="lnd" d="M240,40 C240,10 580,10 580,37"/><text class="t ts" x="410" y="18">rollout undo</text>
+</svg>
+<figcaption>Un rollback ne réécrit pas le passé : il crée une nouvelle révision (la 2 disparaît de la liste, devenue la 4).</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k annotate deploy fidelite -n fidelite kubernetes.io/change-cause="1.2 : bonus du mardi" --overwrite
+$ k rollout history deploy/fidelite -n fidelite
+REVISION  CHANGE-CAUSE
+1         1.0 : première version
+2         1.1 : correction du solde
+3         1.2 : bonus du mardi
+$ k rollout history deploy/fidelite -n fidelite --revision=2      # le template de la révision 2
+$ k rollout undo deploy/fidelite -n fidelite                       # retour à la 2
+$ k rollout undo deploy/fidelite -n fidelite --to-revision=1       # ou retour à la 1
+$ k rollout pause deploy/fidelite -n fidelite
+$ k set image deploy/fidelite fidelite=registry.cloudpizza.fr/fidelite:1.3 -n fidelite
+$ k set env deploy/fidelite BONUS_MARDI=2 -n fidelite
+$ k rollout resume deploy/fidelite -n fidelite                     # un seul rollout pour les deux changements
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k rollout history deploy/fidelite -n fidelite --revision=3 | grep -i image
+$ k rollout restart deploy/fidelite -n fidelite     # nouvelle révision, même contenu (relance des Pods)
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (5 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Le Deployment <code>campagnes</code> a 4 révisions. Écris dans <code>/opt/course/16/image.txt</code> l'image utilisée par la révision 2, puis reviens à cette révision.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k rollout history deploy/campagnes -n fidelite --revision=2 | grep Image
+    Image:      registry.cloudpizza.fr/campagnes:1.2
+$ echo "registry.cloudpizza.fr/campagnes:1.2" &gt; /opt/course/16/image.txt
+$ k rollout undo deploy/campagnes -n fidelite --to-revision=2
+$ k rollout status deploy/campagnes -n fidelite
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>rollout undo</code> deux fois de suite ne recule pas de deux versions : il fait l'aller-retour entre les deux dernières.</li>
+<li>Un Deployment en pause n'applique aucun changement : penser au <code>resume</code>.</li>
+<li>En GitOps, un rollback à la main est annulé par Argo CD : on revient en arrière dans Git.</li>
+<li><code>scale</code> ne crée pas de révision : l'historique ne contient que des changements de template.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><code>rollout history [--revision=N]</code>, <code>undo [--to-revision=N]</code>, <code>pause</code>, <code>resume</code>, <code>restart</code>, <code>status</code>.</li>
+<li>Rollback = nouvelle révision.</li>
+<li>CHANGE-CAUSE = annotation <code>kubernetes.io/change-cause</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Helm a sa propre notion de révisions, au niveau de toute une application : c'est le sous-domaine suivant.</p></div>
+</main>
+</body>
+</html>

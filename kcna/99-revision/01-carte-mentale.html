@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La carte mentale · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="kcna/99-revision/01-carte-mentale"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">KCNA · Révision</span></div>
+<h1>La carte mentale</h1>
+<p class="lead">Toute la KCNA sur une seule page. D'abord le grand voyage d'une pizza numérique à travers le cluster, puis chaque domaine avec ses notions clés. Chaque notion est un lien vers sa page.</p>
+
+<h2>🗺️ Le grand voyage : comment tout s'emboîte</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 400" role="img" aria-label="Vue d'ensemble de la chaîne cloud native">
+  <text class="tb tc" x="12" y="22">① LIVRER (domaine 3)</text>
+  <rect class="gr" x="10" y="32" width="100" height="44" rx="8"/><text class="t ts tb" x="60" y="52">code</text><text class="t ts" x="60" y="68">Git</text>
+  <rect class="cp" x="130" y="32" width="110" height="44" rx="8"/><text class="t ts tb" x="185" y="52">CI</text><text class="t ts" x="185" y="68">build · test · scan</text>
+  <rect class="pu" x="260" y="32" width="110" height="44" rx="8"/><text class="t ts tb" x="315" y="52">registre</text><text class="t ts" x="315" y="68">image OCI</text>
+  <rect class="nd" x="390" y="32" width="130" height="44" rx="8"/><text class="t ts tb" x="455" y="52">GitOps</text><text class="t ts" x="455" y="68">Argo CD / Flux</text>
+  <path class="ln" d="M110,54 H126"/><path class="ln" d="M240,54 H256"/><path class="ln" d="M370,54 H386"/>
+  <text class="tb tc" x="12" y="110">② ORCHESTRER (domaines 1 et 2)</text>
+  <rect class="cp" x="10" y="120" width="250" height="100" rx="10"/><text class="t tb" x="135" y="142">Control plane</text>
+  <text class="t ts" x="135" y="162">API server · etcd</text><text class="t ts" x="135" y="180">scheduler · controllers</text><text class="t ts" x="135" y="200">RBAC · admission</text>
+  <path class="ln" d="M455,76 C455,100 300,100 262,140"/>
+  <rect class="nd" x="290" y="120" width="380" height="180" rx="10"/><text class="t tb" x="480" y="142">Worker nodes</text><text class="t ts" x="600" y="142">kubelet · CRI · CNI</text>
+  <rect class="b" x="305" y="155" width="150" height="40" rx="6"/><text class="t ts" x="380" y="179">Deployment → RS</text>
+  <rect class="pd" x="470" y="155" width="185" height="40" rx="6"/><text class="t ts" x="562" y="179">Pods (requests/limits)</text>
+  <rect class="b" x="305" y="205" width="150" height="40" rx="6"/><text class="t ts" x="380" y="229">ConfigMap · Secret</text>
+  <rect class="pu" x="470" y="205" width="185" height="40" rx="6"/><text class="t ts" x="562" y="229">PVC → PV (CSI)</text>
+  <rect class="b" x="305" y="255" width="350" height="34" rx="6"/><text class="t ts" x="480" y="277">NetworkPolicy · Pod Security · HPA</text>
+  <path class="ln" d="M260,170 H286"/><path class="ln" d="M455,175 H466"/>
+  <text class="tb tc" x="12" y="250">③ EXPOSER</text>
+  <rect class="gr" x="10" y="262" width="80" height="40" rx="8"/><text class="t ts" x="50" y="286">👤 client</text>
+  <rect class="nd" x="100" y="262" width="80" height="40" rx="8"/><text class="t ts" x="140" y="280">Ingress /</text><text class="t ts" x="140" y="294">Gateway</text>
+  <rect class="nd" x="190" y="262" width="80" height="40" rx="8"/><text class="t ts" x="230" y="280">Service</text><text class="t ts" x="230" y="294">+ DNS</text>
+  <path class="ln" d="M90,282 H96"/><path class="ln" d="M180,282 H186"/><path class="ln" d="M270,282 C280,282 280,175 466,175"/>
+  <text class="tb tc" x="12" y="335">④ OBSERVER ET AMÉLIORER (domaine 4)</text>
+  <rect class="pd" x="10" y="345" width="210" height="44" rx="8"/><text class="t ts tb" x="115" y="365">métriques · logs · traces</text><text class="t ts" x="115" y="381">Prometheus · OTel · Jaeger</text>
+  <rect class="pd" x="235" y="345" width="200" height="44" rx="8"/><text class="t ts tb" x="335" y="365">SLO · budget d'erreur</text><text class="t ts" x="335" y="381">FinOps · OpenCost</text>
+  <rect class="pd" x="450" y="345" width="220" height="44" rx="8"/><text class="t ts tb" x="560" y="365">principes cloud native</text><text class="t ts" x="560" y="381">12-factor · standards · CNCF</text>
+  <path class="lnd" d="M480,300 L400,341"/>
+</svg>
+<figcaption>Livrer → orchestrer → exposer → observer. Et la boucle recommence au prochain commit.</figcaption>
+</figure>
+
+<h2>🧠 Les quatre domaines</h2>
+<div class="mindmap">
+
+<div class="mm-domain"><h3>Domaine 1 · Kubernetes Fundamentals <span class="badge">44 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>1.4 Containerization</b><ul>
+<li><a href="../01-kubernetes-fundamentals/01-containerization/01-du-serveur-au-conteneur.html">Conteneur ≠ VM (noyau partagé)</a></li>
+<li><a href="../01-kubernetes-fundamentals/01-containerization/02-images-et-couches.html">Image, couches, tag vs digest</a></li>
+<li><a href="../01-kubernetes-fundamentals/01-containerization/03-registres.html">Registres, push/pull, Harbor</a></li>
+<li><a href="../01-kubernetes-fundamentals/01-containerization/04-sous-le-capot-namespaces-cgroups.html">Namespaces = voir, cgroups = consommer</a></li>
+<li><a href="../01-kubernetes-fundamentals/01-containerization/05-runtimes-oci-cri.html">runc, containerd, CRI-O, OCI, CRI</a></li></ul></div>
+<div class="mm-sub"><b>1.1 Core Concepts</b><ul>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/02-control-plane.html">apiserver, etcd, scheduler, controllers</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/03-worker-nodes.html">kubelet, runtime, kube-proxy</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/05-modele-declaratif-reconciliation.html">spec / status, réconciliation</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/06-anatomie-d-un-yaml.html">apiVersion, kind, metadata, spec, CRD</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/07-pod.html">Pod, init, sidecar, sondes</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/08-replicaset-deployment.html">Deployment → ReplicaSet → Pods</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/09-daemonset-statefulset.html">DaemonSet, StatefulSet</a> · <a href="../01-kubernetes-fundamentals/02-core-concepts/10-job-cronjob.html">Job, CronJob</a></li>
+<li><a href="../01-kubernetes-fundamentals/02-core-concepts/11-configmap-secret.html">ConfigMap, Secret (base64 ≠ chiffré)</a></li></ul></div>
+<div class="mm-sub"><b>1.2 Administration</b><ul>
+<li><a href="../01-kubernetes-fundamentals/03-administration/01-kubectl.html">kubectl get / describe / apply</a></li>
+<li><a href="../01-kubernetes-fundamentals/03-administration/02-kubeconfig-contextes.html">Contexte = cluster + user + ns</a></li>
+<li><a href="../01-kubernetes-fundamentals/03-administration/03-namespaces.html">Namespaces, ResourceQuota</a></li>
+<li><a href="../01-kubernetes-fundamentals/03-administration/04-labels-selectors-annotations.html">Labels, selectors, annotations</a></li>
+<li><a href="../01-kubernetes-fundamentals/03-administration/05-versions-et-cycle-de-vie.html">3 versions/an, control plane d'abord</a></li></ul></div>
+<div class="mm-sub"><b>1.3 Scheduling</b><ul>
+<li><a href="../01-kubernetes-fundamentals/04-scheduling/01-kube-scheduler.html">Filtrage → notation → binding</a></li>
+<li><a href="../01-kubernetes-fundamentals/04-scheduling/02-requests-limits.html">Requests (scheduler) / limits (cgroups), QoS</a></li>
+<li><a href="../01-kubernetes-fundamentals/04-scheduling/03-nodeselector-affinity.html">nodeSelector, affinity, anti-affinity</a></li>
+<li><a href="../01-kubernetes-fundamentals/04-scheduling/04-taints-tolerations.html">Taint (node) / toleration (Pod)</a></li>
+<li><a href="../01-kubernetes-fundamentals/04-scheduling/05-autoscaling-hpa-vpa-ca.html">HPA, VPA, Cluster Autoscaler, KEDA</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 2 · Container Orchestration <span class="badge">28 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>2.1 Networking</b><ul>
+<li><a href="../02-container-orchestration/01-networking/01-modele-reseau-et-cni.html">1 IP par Pod, sans NAT, CNI</a></li>
+<li><a href="../02-container-orchestration/01-networking/02-services.html">ClusterIP, NodePort, LoadBalancer, ExternalName</a></li>
+<li><a href="../02-container-orchestration/01-networking/03-dns.html">svc.ns.svc.cluster.local, CoreDNS</a></li>
+<li><a href="../02-container-orchestration/01-networking/04-ingress-et-gateway-api.html">Ingress (+ controller), Gateway API</a></li>
+<li><a href="../02-container-orchestration/01-networking/05-service-mesh.html">Mesh : mTLS, trafic, Istio, Linkerd</a></li></ul></div>
+<div class="mm-sub"><b>2.4 Storage</b><ul>
+<li><a href="../02-container-orchestration/02-storage/01-volumes.html">emptyDir, hostPath, configMap</a></li>
+<li><a href="../02-container-orchestration/02-storage/02-pv-pvc.html">PV (cluster) / PVC (namespace), RWO/RWX</a></li>
+<li><a href="../02-container-orchestration/02-storage/03-storageclass-et-csi.html">StorageClass, provisionnement dynamique, CSI</a></li></ul></div>
+<div class="mm-sub"><b>2.2 Security</b><ul>
+<li><a href="../02-container-orchestration/03-security/01-les-4c.html">Cloud, Cluster, Container, Code</a></li>
+<li><a href="../02-container-orchestration/03-security/02-authentification-autorisation.html">AuthN → AuthZ → admission</a></li>
+<li><a href="../02-container-orchestration/03-security/03-rbac-serviceaccount.html">Role, RoleBinding, ServiceAccount</a></li>
+<li><a href="../02-container-orchestration/03-security/04-pod-security.html">Privileged, Baseline, Restricted</a></li>
+<li><a href="../02-container-orchestration/03-security/05-networkpolicy.html">NetworkPolicy, default deny</a></li></ul></div>
+<div class="mm-sub"><b>2.3 Troubleshooting</b><ul>
+<li><a href="../02-container-orchestration/04-troubleshooting/01-la-methode-d-enquete.html">Existe → placé → démarre → prêt</a></li>
+<li><a href="../02-container-orchestration/04-troubleshooting/02-lire-les-etats-des-pods.html">Pending, ImagePullBackOff, CrashLoop, OOMKilled</a></li>
+<li><a href="../02-container-orchestration/04-troubleshooting/03-describe-events-logs.html">describe, events, logs --previous</a></li>
+<li><a href="../02-container-orchestration/04-troubleshooting/04-enquetes-cloudpizza.html">Les 6 enquêtes</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 3 · Cloud Native Application Delivery <span class="badge">16 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>3.1 Application Delivery</b><ul>
+<li><a href="../03-cloud-native-application-delivery/01-application-delivery/01-ci-cd.html">CI, Continuous Delivery vs Deployment</a></li>
+<li><a href="../03-cloud-native-application-delivery/01-application-delivery/02-gitops.html">GitOps pull, OpenGitOps, Argo CD, Flux</a></li>
+<li><a href="../03-cloud-native-application-delivery/01-application-delivery/03-helm-et-kustomize.html">Helm (templates), Kustomize (overlays)</a></li>
+<li><a href="../03-cloud-native-application-delivery/01-application-delivery/04-strategies-de-deploiement.html">Recreate, rolling, blue/green, canary</a></li></ul></div>
+<div class="mm-sub"><b>3.2 Debugging</b><ul>
+<li><a href="../03-cloud-native-application-delivery/02-debugging/01-exec-logs-port-forward.html">logs, exec, port-forward, cp</a></li>
+<li><a href="../03-cloud-native-application-delivery/02-debugging/02-kubectl-debug-conteneurs-ephemeres.html">kubectl debug, conteneurs éphémères</a></li>
+<li><a href="../03-cloud-native-application-delivery/02-debugging/03-enquetes-applicatives.html">Les 3 enquêtes applicatives</a></li></ul></div>
+</div></div>
+
+<div class="mm-domain"><h3>Domaine 4 · Cloud Native Architecture <span class="badge">12 %</span></h3><div class="mm-subs">
+<div class="mm-sub"><b>4.2 Ecosystem and Principles</b><ul>
+<li><a href="../04-cloud-native-architecture/01-ecosystem-and-principles/01-microservices.html">Microservices vs monolithe</a></li>
+<li><a href="../04-cloud-native-architecture/01-ecosystem-and-principles/02-12-factor-et-resilience.html">12-factor, résilience, immuable</a></li>
+<li><a href="../04-cloud-native-architecture/01-ecosystem-and-principles/03-serverless.html">Serverless, scale to zero, Knative</a></li>
+<li><a href="../04-cloud-native-architecture/01-ecosystem-and-principles/04-standards-ouverts.html">OCI, CRI, CNI, CSI, OTel, CloudEvents</a></li>
+<li><a href="../04-cloud-native-architecture/01-ecosystem-and-principles/05-cncf-landscape-et-maturite.html">Sandbox → Incubating → Graduated</a></li></ul></div>
+<div class="mm-sub"><b>4.1 Observability</b><ul>
+<li><a href="../04-cloud-native-architecture/02-observability/01-logs-metriques-traces.html">Métriques, logs, traces</a></li>
+<li><a href="../04-cloud-native-architecture/02-observability/02-prometheus-grafana.html">Prometheus (pull, PromQL), Grafana</a></li>
+<li><a href="../04-cloud-native-architecture/02-observability/03-opentelemetry.html">OpenTelemetry, Collector, Jaeger</a></li>
+<li><a href="../04-cloud-native-architecture/02-observability/04-sli-slo-et-couts.html">SLI/SLO/SLA, golden signals, FinOps</a></li></ul></div>
+<div class="mm-sub"><b>4.3 Community and Collaboration</b><ul>
+<li><a href="../04-cloud-native-architecture/03-community-and-collaboration/01-gouvernance-cncf.html">CNCF, TOC, Governing Board, TAGs</a></li>
+<li><a href="../04-cloud-native-architecture/03-community-and-collaboration/02-sigs-keps-releases.html">SIGs, KEPs, Release Team</a></li>
+<li><a href="../04-cloud-native-architecture/03-community-and-collaboration/03-les-roles-du-cloud-native.html">DevOps, SRE, Platform Engineer</a></li></ul></div>
+</div></div>
+</div>
+
+<h2>⚡ Les 20 confusions à ne pas faire le jour J</h2>
+<div class="table-wrap"><table>
+<tr><th>Ne pas confondre…</th><th>…avec</th></tr>
+<tr><td>Namespaces <strong>Linux</strong> (isolation des processus)</td><td>Namespaces <strong>Kubernetes</strong> (rangement des objets)</td></tr>
+<tr><td>Namespaces Linux = ce qu'on <strong>voit</strong></td><td>cgroups = ce qu'on <strong>consomme</strong></td></tr>
+<tr><td><strong>CRI</strong> (runtime)</td><td><strong>CNI</strong> (réseau), <strong>CSI</strong> (stockage), <strong>OCI</strong> (format des images)</td></tr>
+<tr><td><strong>Tag</strong> (mobile)</td><td><strong>Digest</strong> (immuable)</td></tr>
+<tr><td><strong>scheduler</strong> (choisit le node)</td><td><strong>kubelet</strong> (démarre le Pod)</td></tr>
+<tr><td><strong>spec</strong> (désiré, écrit par toi)</td><td><strong>status</strong> (observé, écrit par Kubernetes)</td></tr>
+<tr><td><code>v1</code> (Pod, Service…)</td><td><code>apps/v1</code> (Deployment…), <code>batch/v1</code> (Job…)</td></tr>
+<tr><td><strong>liveness</strong> (redémarre)</td><td><strong>readiness</strong> (retire du trafic)</td></tr>
+<tr><td><strong>Labels</strong> (sélection)</td><td><strong>Annotations</strong> (information)</td></tr>
+<tr><td><strong>Requests</strong> (réservation, scheduler)</td><td><strong>Limits</strong> (plafond, cgroups)</td></tr>
+<tr><td>Dépasser la limite <strong>CPU</strong> = ralenti</td><td>Dépasser la limite <strong>mémoire</strong> = OOMKilled</td></tr>
+<tr><td><strong>Taint</strong> (sur le node, repousse)</td><td><strong>Toleration</strong> (sur le Pod, autorise sans attirer)</td></tr>
+<tr><td><strong>HPA</strong> (nombre de Pods)</td><td><strong>VPA</strong> (taille des Pods), <strong>Cluster Autoscaler</strong> (nodes)</td></tr>
+<tr><td><strong>PV</strong> (cluster)</td><td><strong>PVC</strong> (namespace)</td></tr>
+<tr><td><strong>401</strong> (pas authentifié)</td><td><strong>403</strong> (pas autorisé)</td></tr>
+<tr><td>Secret <strong>base64</strong></td><td>Secret <strong>chiffré</strong> (encryption at rest)</td></tr>
+<tr><td><strong>Continuous Delivery</strong> (validation humaine)</td><td><strong>Continuous Deployment</strong> (automatique)</td></tr>
+<tr><td><strong>Blue/green</strong> (bascule totale)</td><td><strong>Canary</strong> (bascule progressive)</td></tr>
+<tr><td><strong>SLO</strong> (objectif interne)</td><td><strong>SLA</strong> (contrat avec pénalités)</td></tr>
+<tr><td><strong>TOC</strong> (technique, maturité)</td><td><strong>Governing Board</strong> (budget, marketing)</td></tr>
+</table></div>
+
+<div class="box exam"><span class="box-title">🎓 Et maintenant ?</span>
+<p>Passe l'<a href="02-examen-blanc.html">examen blanc</a>. Ensuite, retravaille <a href="03-mes-erreurs.html">tes erreurs</a> et relis les pages des domaines où ton score est faible. Recommence jusqu'à dépasser régulièrement <strong>85 %</strong>.</p></div>
+</main>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La gouvernance de la CNCF · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/03-community-and-collaboration/01-gouvernance-cncf"></script>
+</head>
+<body>
+<main class="content">
+<h1>La gouvernance de la CNCF</h1>
+<p class="lead">Des concurrents acharnés (AWS, Google, Microsoft…) qui travaillent ensemble sur les mêmes logiciels. Cela ne tient que grâce à une gouvernance neutre et transparente.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Sofia hésite à miser toute l'infrastructure de CloudPizza sur Kubernetes : « Et si Google décide demain de changer les règles, ou d'arrêter ? » Jade lui explique que Kubernetes n'appartient plus à Google.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>La <strong>CNCF</strong> (<em>Cloud Native Computing Foundation</em>) a été créée en <strong>2015</strong>, au sein de la <strong>Linux Foundation</strong>, une organisation à but non lucratif. Son rôle : <strong>héberger</strong> des projets open source cloud native, garantir leur <strong>neutralité</strong> vis-à-vis des fournisseurs, et faire grandir l'écosystème (événements, formations, certifications).</p>
+<p>Les marques et les noms de domaine des projets appartiennent à la fondation, pas à une entreprise. Aucune entreprise ne peut donc « reprendre » Kubernetes.</p>
+</div>
+
+<h2>Les instances de la CNCF</h2>
+<div class="table-wrap"><table>
+<tr><th>Instance</th><th>Rôle</th></tr>
+<tr><td><strong>Governing Board</strong> (conseil d'administration)</td><td>Le budget, le marketing, les événements, la stratégie générale. Composé surtout de représentants des entreprises membres.</td></tr>
+<tr><td><strong>TOC</strong> (<em>Technical Oversight Committee</em>)</td><td>La <strong>direction technique</strong> : il accepte les nouveaux projets et vote leur passage d'un niveau de maturité à l'autre (sandbox → incubating → graduated).</td></tr>
+<tr><td><strong>TAGs</strong> (<em>Technical Advisory Groups</em>)</td><td>Des groupes thématiques (sécurité, observabilité, réseau, stockage…) qui conseillent le TOC, évaluent les projets et publient des recommandations.</td></tr>
+<tr><td><strong>End User Community</strong></td><td>Les entreprises <em>utilisatrices</em> (et non vendeuses) partagent leurs retours et influencent les priorités.</td></tr>
+</table></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 250" role="img" aria-label="Organisation de la CNCF">
+  <rect class="gr" x="240" y="10" width="200" height="44" rx="10"/><text class="t tb" x="340" y="38">Linux Foundation</text>
+  <rect class="cp" x="240" y="78" width="200" height="44" rx="10"/><text class="t tb" x="340" y="106">CNCF</text>
+  <rect class="b" x="20" y="150" width="190" height="60" rx="10"/><text class="t tb" x="115" y="176">Governing Board</text><text class="t ts" x="115" y="195">budget, marketing</text>
+  <rect class="nd" x="245" y="150" width="190" height="60" rx="10"/><text class="t tb" x="340" y="176">TOC</text><text class="t ts" x="340" y="195">direction technique</text>
+  <rect class="pu" x="470" y="150" width="190" height="60" rx="10"/><text class="t tb" x="565" y="176">End Users</text><text class="t ts" x="565" y="195">retours des utilisateurs</text>
+  <path class="ln" d="M340,54 V74"/><path class="ln" d="M300,122 L120,146"/><path class="ln" d="M340,122 V146"/><path class="ln" d="M380,122 L560,146"/>
+  <text class="t ts" x="340" y="235">Les TAGs conseillent le TOC. Les projets gardent leur propre gouvernance.</text>
+</svg>
+<figcaption>Une séparation claire entre l'argent (Governing Board) et la technique (TOC).</figcaption>
+</figure>
+
+<h2>Ce que la CNCF apporte aussi</h2>
+<ul>
+<li><strong>Les événements</strong> : <strong>KubeCon + CloudNativeCon</strong> (Europe, Amérique du Nord, Asie, Inde…), les KubeCon Japan et les <strong>Kubernetes Community Days</strong> (KCD), organisés localement par la communauté.</li>
+<li><strong>Les certifications</strong> : <strong>KCNA</strong>, <strong>KCSA</strong>, <strong>CKAD</strong>, <strong>CKA</strong>, <strong>CKS</strong>… Avec les cinq, on devient <strong>Kubestronaut</strong>.</li>
+<li><strong>La conformité</strong> : le programme <strong>Certified Kubernetes</strong>.</li>
+<li><strong>Des ressources</strong> : le Landscape, des livres blancs, des rapports d'enquête annuels…</li>
+<li><strong>Un code de conduite</strong> commun à tous les projets et événements.</li>
+</ul>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Le TOC décide de la technique et de la maturité des projets</strong>, pas le Governing Board.</li>
+<li><strong>La CNCF ne développe pas elle-même les logiciels</strong> : ce sont les contributeurs des projets. Elle héberge, finance et protège.</li>
+<li>La CNCF fait partie de la Linux Foundation, et non l'inverse.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>CNCF : créée en 2015, au sein de la <strong>Linux Foundation</strong>, neutre vis-à-vis des fournisseurs.</li>
+<li><strong>Governing Board</strong> (budget), <strong>TOC</strong> (technique, maturité des projets), <strong>TAGs</strong> (conseil thématique), <strong>End Users</strong>.</li>
+<li>KubeCon + CloudNativeCon, KCD, certifications, conformité, code de conduite.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Les niveaux de maturité votés par le TOC <span class="spiral">🔁 CNCF Landscape</span>, et la conformité <span class="spiral">🔁 Versions et cycle de vie</span>. La CNCF chapeaute de nombreux projets. Mais comment le projet Kubernetes <em>lui-même</em> s'organise-t-il pour sortir 3 versions par an avec des milliers de contributeurs ? Page suivante.</p></div>
+</main>
+</body>
+</html>

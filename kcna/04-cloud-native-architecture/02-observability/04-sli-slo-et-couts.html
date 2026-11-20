@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SLI, SLO et coûts · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/02-observability/04-sli-slo-et-couts"></script>
+</head>
+<body>
+<main class="content">
+<h1>SLI, SLO et coûts</h1>
+<p class="lead">Mesurer, c'est bien. Encore faut-il savoir ce qui compte pour les clients, fixer un objectif réaliste… et ne pas exploser la facture du cloud au passage.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Deux discussions animées chez CloudPizza :</p>
+<ul>
+<li>Malik veut « 100 % de disponibilité ». Jade répond que c'est impossible, et qu'en courant après, on ne livrerait plus aucune nouveauté.</li>
+<li>Bruno a reçu la facture du cloud : <strong>elle a doublé</strong> en six mois. Personne ne sait quel service coûte quoi.</li>
+</ul>
+</div>
+
+<h2>SLI, SLO, SLA : trois mots, trois rôles</h2>
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li><strong>SLI</strong> (<em>Service Level Indicator</em>) : un <strong>indicateur mesuré</strong> de la qualité du service, vue par l'utilisateur. Exemple : « le pourcentage de commandes validées en moins de 2 secondes ».</li>
+<li><strong>SLO</strong> (<em>Service Level Objective</em>) : l'<strong>objectif interne</strong> fixé pour ce SLI. Exemple : « 99,5 % des commandes validées en moins de 2 s, sur 30 jours ».</li>
+<li><strong>SLA</strong> (<em>Service Level Agreement</em>) : un <strong>engagement contractuel</strong> envers un client, avec des <strong>pénalités</strong> s'il n'est pas tenu. Il est généralement moins exigeant que le SLO, pour garder une marge.</li>
+</ul>
+<p>Le <strong>budget d'erreur</strong> (<em>error budget</em>) est ce que le SLO autorise à rater : avec 99,5 %, on peut rater 0,5 % des commandes sur la période. Tant que le budget n'est pas épuisé, on livre des nouveautés. S'il l'est, on se concentre sur la fiabilité. Fin du débat entre Malik et Jade.</p>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 190" role="img" aria-label="SLI, SLO, SLA">
+  <rect class="cp" x="20" y="50" width="190" height="90" rx="12"/><text class="t tb" x="115" y="78">SLI</text><text class="t ts" x="115" y="100">ce qu'on mesure</text><text class="t ts tm" x="115" y="120">99,7 % &lt; 2 s</text>
+  <rect class="nd" x="245" y="50" width="190" height="90" rx="12"/><text class="t tb" x="340" y="78">SLO</text><text class="t ts" x="340" y="100">l'objectif interne</text><text class="t ts tm" x="340" y="120">≥ 99,5 %</text>
+  <rect class="pu" x="470" y="50" width="190" height="90" rx="12"/><text class="t tb" x="565" y="78">SLA</text><text class="t ts" x="565" y="100">le contrat client</text><text class="t ts tm" x="565" y="120">≥ 99 % sinon remise</text>
+  <path class="ln" d="M210,95 H241"/><path class="ln" d="M435,95 H466"/>
+  <text class="t ts" x="340" y="170">Budget d'erreur = 100 % − SLO = 0,5 % de commandes « ratables » sur 30 jours</text>
+</svg>
+<figcaption>On mesure (SLI), on vise (SLO), on s'engage (SLA), avec une marge entre les deux derniers.</figcaption>
+</figure>
+
+<h2>Quoi mesurer ? Les signaux d'or</h2>
+<p>Le livre <em>Site Reliability Engineering</em> de Google propose quatre <strong>golden signals</strong> :</p>
+<ul>
+<li><strong>Latence</strong> : le temps de réponse.</li>
+<li><strong>Trafic</strong> : la demande (requêtes par seconde).</li>
+<li><strong>Erreurs</strong> : le taux de requêtes en échec.</li>
+<li><strong>Saturation</strong> : à quel point le système est « plein » (CPU, mémoire, file d'attente).</li>
+</ul>
+<p>Variantes connues : <strong>RED</strong> (<em>Rate, Errors, Duration</em>) pour les services, et <strong>USE</strong> (<em>Utilization, Saturation, Errors</em>) pour les ressources.</p>
+
+<h2>Maîtriser les coûts : le FinOps</h2>
+<p>Le <strong>FinOps</strong> rapproche finance et technique pour que chaque équipe <strong>voie</strong>, <strong>comprenne</strong> et <strong>optimise</strong> ses coûts cloud. Dans Kubernetes :</p>
+<ul>
+<li><strong>Attribuer les coûts</strong> : grâce aux <strong>namespaces</strong> et aux <strong>labels</strong> (<code>equipe</code>, <code>service</code>), des outils comme <strong>OpenCost</strong> (projet CNCF) ou Kubecost répartissent la facture par équipe ou par application (<em>showback</em> ou <em>chargeback</em>).</li>
+<li><strong>Bien dimensionner</strong> (<em>rightsizing</em>) : des requests trop hautes réservent des ressources payées mais inutilisées. Le VPA peut recommander de meilleures valeurs.</li>
+<li><strong>S'adapter à la charge</strong> : HPA, Cluster Autoscaler, mise à zéro (KEDA, serverless) la nuit.</li>
+<li><strong>Choisir les bonnes machines</strong> : instances <em>spot</em> ou préemptibles (bien moins chères, mais pouvant être reprises) pour les charges tolérantes, et réservations pour le socle stable.</li>
+<li><strong>Limiter</strong> : <code>ResourceQuota</code> par namespace pour éviter les dérapages.</li>
+</ul>
+
+<h2>🔍 L'exemple concret : l'enquête sur la facture</h2>
+<pre><code class="txt">
+OpenCost · coût mensuel par namespace (label equipe)
+namespace     CPU demandé   CPU utilisé   coût/mois
+cloudpizza    24 cœurs      9 cœurs       2 150 €   # requests 2,5 × trop hautes
+recette       16 cœurs      1 cœur        1 380 €   # 🎯 allumée 24 h/24, utilisée 2 h par jour
+monitoring     6 cœurs      4 cœurs         520 €
+</code></pre>
+<p>Décisions : réduire les requests de <code>cloudpizza</code> selon les recommandations du VPA, et éteindre la recette la nuit et le week-end. Facture divisée par deux.</p>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>SLO = objectif interne. SLA = contrat avec pénalités.</strong> Le SLI est la mesure.</li>
+<li><strong>100 % n'est jamais un bon SLO</strong> : c'est impossible, et cela bloquerait toute évolution.</li>
+<li>Les coûts suivent les <strong>requests</strong> (ce qui est réservé), pas seulement l'usage réel.</li>
+<li>Sans labels cohérents, impossible de savoir qui consomme quoi.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>SLI</strong> (mesure) → <strong>SLO</strong> (objectif) → <strong>SLA</strong> (contrat). <strong>Budget d'erreur</strong> = 100 % − SLO.</li>
+<li>Golden signals : <strong>latence, trafic, erreurs, saturation</strong>. RED et USE.</li>
+<li>FinOps : attribution (labels, namespaces, OpenCost), rightsizing, autoscaling, spot, quotas.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Requests <span class="spiral">🔁 Scheduling</span>, quotas <span class="spiral">🔁 Namespaces</span>, autoscaling, labels… Tout le cours se retrouve dans la maîtrise des coûts. 🎉 Fin de l'observabilité ! Dernier sous-domaine, plus humain : qui fabrique tous ces outils, et comment ? La <strong>communauté cloud native</strong>.</p></div>
+</main>
+</body>
+</html>

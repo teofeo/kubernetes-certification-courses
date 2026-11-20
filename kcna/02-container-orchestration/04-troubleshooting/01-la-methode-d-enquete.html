@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La méthode d'enquête · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/02-container-orchestration/04-troubleshooting/01-la-methode-d-enquete"></script>
+</head>
+<body>
+<main class="content">
+<h1>La méthode d'enquête</h1>
+<p class="lead">Quand « le site ne marche plus », on ne tape pas des commandes au hasard. On suit le chemin de la requête, couche par couche, du plus simple au plus profond.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Samedi, 19 h 30. Bruno appelle Jade : « Les clients disent que le site affiche une erreur quand ils valident leur panier ! » Jade a le cœur qui s'emballe. Elle respire, et applique la méthode.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<p>Un problème dans Kubernetes se situe presque toujours à l'un de ces étages. On les vérifie <strong>dans l'ordre</strong>, comme un détective qui remonte une piste :</p>
+<ol>
+<li><strong>L'objet existe-t-il ?</strong> (bon nom, bon namespace, bon contexte) → <code>kubectl get</code></li>
+<li><strong>Le Pod est-il placé ?</strong> (sinon <code>Pending</code>) → events du scheduler</li>
+<li><strong>Le conteneur démarre-t-il ?</strong> (image, configuration, volumes) → <code>describe</code>, events</li>
+<li><strong>L'application tourne-t-elle sans planter ?</strong> → <code>logs</code>, redémarrages</li>
+<li><strong>Le Pod est-il prêt et joignable ?</strong> (readiness, endpoints du Service) → <code>get endpointslices</code></li>
+<li><strong>Le trafic arrive-t-il de l'extérieur ?</strong> (Ingress, DNS, NetworkPolicy) → configuration réseau</li>
+</ol>
+<p>Et toujours une question en parallèle : <strong>qu'est-ce qui a changé récemment ?</strong> Un déploiement, une configuration, un node ajouté… La plupart des pannes suivent un changement.</p>
+</div>
+
+<h2>🗺️ Le schéma : l'arbre de décision</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 330" role="img" aria-label="Arbre de décision du troubleshooting">
+  <rect class="gr" x="230" y="10" width="220" height="40" rx="8"/><text class="t tb" x="340" y="35">kubectl get pods</text>
+  <rect class="rd" x="10" y="85" width="200" height="56" rx="8"/><text class="t tb" x="110" y="108">Pending</text><text class="t ts" x="110" y="126">→ placement, PVC</text>
+  <rect class="rd" x="240" y="85" width="200" height="56" rx="8"/><text class="t tb" x="340" y="108">ImagePull / ConfigError</text><text class="t ts" x="340" y="126">→ describe + events</text>
+  <rect class="rd" x="470" y="85" width="200" height="56" rx="8"/><text class="t tb" x="570" y="108">CrashLoop / OOMKilled</text><text class="t ts" x="570" y="126">→ logs --previous</text>
+  <rect class="nd" x="240" y="175" width="200" height="50" rx="8"/><text class="t tb" x="340" y="198">Running et Ready ?</text><text class="t ts" x="340" y="215">tout semble OK…</text>
+  <rect class="pu" x="120" y="260" width="200" height="56" rx="8"/><text class="t tb" x="220" y="283">Service</text><text class="t ts" x="220" y="301">endpoints vides ? labels ?</text>
+  <rect class="pu" x="360" y="260" width="200" height="56" rx="8"/><text class="t tb" x="460" y="283">Entrée et réseau</text><text class="t ts" x="460" y="301">Ingress, DNS, NetworkPolicy</text>
+  <path class="ln" d="M290,50 L110,81"/><path class="ln" d="M340,50 V81"/><path class="ln" d="M390,50 L570,81"/>
+  <path class="ln" d="M340,141 V171"/><path class="ln" d="M300,225 L230,256"/><path class="ln" d="M380,225 L450,256"/>
+  <text class="t ts" x="560" y="200">puis : qu'est-ce qui</text><text class="t ts" x="560" y="216">a changé ?</text>
+</svg>
+<figcaption>Le statut du Pod oriente l'enquête. S'il va bien, on remonte vers le Service, puis vers l'entrée.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret : la boîte à outils</h2>
+<pre><code class="sh">
+$ kubectl get pods -n cloudpizza                  # 1. état général : STATUS, READY, RESTARTS
+$ kubectl describe pod &lt;pod&gt; -n cloudpizza       # 2. détail + events (placement, image, sondes…)
+$ kubectl logs &lt;pod&gt; -n cloudpizza --previous   # 3. logs du conteneur AVANT son dernier crash
+$ kubectl get events -n cloudpizza --sort-by=.lastTimestamp   # 4. chronologie des events
+$ kubectl get endpointslices -n cloudpizza       # 5. le Service a-t-il des Pods derrière lui ?
+$ kubectl get nodes                               # 6. les nodes sont-ils Ready ?
+$ kubectl top pods -n cloudpizza                  # 7. consommation CPU et mémoire (metrics-server)
+$ kubectl rollout history deploy/commandes        # 8. qu'est-ce qui a changé ?
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Vérifier le contexte et le namespace en premier.</strong> La moitié des « Pods disparus » sont simplement dans un autre namespace.</li>
+<li><strong>Running ne veut pas dire « fonctionne ».</strong> Le conteneur tourne, mais l'application peut renvoyer des erreurs ou ne pas être prête.</li>
+<li><strong>Ne pas redémarrer au hasard</strong> : on perd les indices (logs, état). On regarde d'abord, on agit ensuite.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Méthode : existe ? → placé ? → démarre ? → tourne ? → prêt et joignable ? → accessible de l'extérieur ?</li>
+<li>Outils clés : <code>get</code>, <code>describe</code> (events), <code>logs</code> (<code>--previous</code>), <code>get events</code>, <code>top</code>.</li>
+<li>Toujours se demander : <strong>qu'est-ce qui a changé ?</strong></li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Chaque étage de l'enquête correspond à un sous-domaine que tu connais : scheduler <span class="spiral">🔁 Scheduling</span>, runtime et images <span class="spiral">🔁 Containerization</span>, Services <span class="spiral">🔁 Networking</span>, PVC <span class="spiral">🔁 Storage</span>. Le premier indice, c'est presque toujours le <strong>statut du Pod</strong>. Apprenons à le lire.</p></div>
+</main>
+</body>
+</html>

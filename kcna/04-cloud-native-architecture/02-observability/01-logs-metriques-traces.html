@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs, métriques et traces · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/04-cloud-native-architecture/02-observability/01-logs-metriques-traces"></script>
+</head>
+<body>
+<main class="content">
+<h1>Logs, métriques et traces</h1>
+<p class="lead">Le monitoring répond aux questions qu'on avait prévues. L'observabilité permet de répondre à celles qu'on n'avait pas prévues. Pour ça, il faut trois types de signaux.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>La question de Bruno revient : « Quand une commande met 12 secondes, c'est la faute à qui ? » Avec 8 microservices, 30 Pods et des centaines de requêtes par seconde, ouvrir les logs Pod par Pod est impossible. Il faut une vue d'ensemble.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les trois piliers</span>
+<ul>
+<li>Les <strong>métriques</strong> : des <strong>nombres mesurés dans le temps</strong>. « 230 requêtes/s », « 2 % d'erreurs », « 70 % de CPU ». Légères, faciles à agréger, idéales pour les <strong>tableaux de bord</strong> et les <strong>alertes</strong>. Elles disent <em>qu'il y a</em> un problème.</li>
+<li>Les <strong>logs</strong> : des <strong>événements horodatés</strong>, en texte ou en JSON. « 19:02 erreur paiement refusé pour la commande 4817 ». Riches en détail, ils disent <em>ce qui s'est passé</em>.</li>
+<li>Les <strong>traces</strong> : le <strong>parcours d'une requête</strong> à travers tous les services, découpé en étapes chronométrées (des <em>spans</em>). Elles disent <em>où</em> le temps est passé.</li>
+</ul>
+<p>On y ajoute parfois les <strong>profils</strong> (où le code consomme du CPU et de la mémoire) et les <strong>events</strong> Kubernetes.</p>
+</div>
+
+<h2>🗺️ Le schéma : trois signaux, trois questions</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 230" role="img" aria-label="Métriques, logs et traces">
+  <rect class="cp" x="15" y="20" width="205" height="190" rx="12"/><text class="t tb tc" x="117" y="46">📈 Métriques</text>
+  <path d="M35,160 L70,140 L100,150 L130,95 L160,110 L195,70" style="fill:none;stroke:var(--d-cp-s);stroke-width:2.5"/>
+  <text class="t ts" x="117" y="190">« Y a-t-il un problème ? »</text>
+  <rect class="pd" x="237" y="20" width="205" height="190" rx="12"/><text class="t tb to" x="340" y="46">📜 Logs</text>
+  <text class="ts tm" x="252" y="80">19:02 INFO commande 4817</text><text class="ts tm" x="252" y="100">19:02 WARN retry banque</text><text class="ts tm tr" x="252" y="120">19:02 ERROR timeout</text>
+  <text class="t ts" x="340" y="190">« Que s'est-il passé ? »</text>
+  <rect class="nd" x="459" y="20" width="205" height="190" rx="12"/><text class="t tb tg" x="561" y="46">🧵 Traces</text>
+  <rect class="b" x="474" y="66" width="175" height="18" rx="3"/><text class="ts" x="479" y="79">front 12,1 s</text>
+  <rect class="b" x="494" y="90" width="155" height="18" rx="3"/><text class="ts" x="499" y="103">commandes 11,8 s</text>
+  <rect class="rd" x="514" y="114" width="130" height="18" rx="3"/><text class="ts" x="519" y="127">paiement 11,2 s 🎯</text>
+  <rect class="b" x="514" y="138" width="20" height="18" rx="3"/>
+  <text class="t ts" x="561" y="190">« Où est passé le temps ? »</text>
+</svg>
+<figcaption>Les métriques alertent, les traces localisent, les logs expliquent.</figcaption>
+</figure>
+
+<h2>Collecter les logs dans Kubernetes</h2>
+<p>Les applications écrivent sur <strong>stdout/stderr</strong> (principe 12-factor). Le runtime stocke ces flux dans des fichiers sur le node. Pour les centraliser, l'architecture la plus courante est un <strong>agent par node</strong> :</p>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="Collecte des logs par un agent DaemonSet">
+  <rect class="pd" x="20" y="45" width="150" height="56" rx="10"/><text class="t tb" x="95" y="70">Pods</text><text class="t ts" x="95" y="88">stdout / stderr</text>
+  <rect class="gr" x="200" y="45" width="130" height="56" rx="10"/><text class="t tb" x="265" y="70">fichiers</text><text class="t ts" x="265" y="88">/var/log/pods</text>
+  <rect class="pu" x="360" y="45" width="140" height="56" rx="10"/><text class="t tb" x="430" y="70">agent</text><text class="t ts" x="430" y="88">DaemonSet (Fluent Bit)</text>
+  <rect class="nd" x="530" y="45" width="135" height="56" rx="10"/><text class="t tb" x="597" y="70">stockage</text><text class="t ts" x="597" y="88">Loki, Elasticsearch</text>
+  <path class="ln" d="M170,73 H196"/><path class="ln" d="M330,73 H356"/><path class="ln" d="M500,73 H526"/>
+  <text class="t ts" x="340" y="135">Les logs survivent ainsi à la suppression des Pods.</text>
+</svg>
+</figure>
+<p>Outils : <strong>Fluentd</strong> et <strong>Fluent Bit</strong> (CNCF) pour la collecte, <strong>Loki</strong> ou <strong>Elasticsearch/OpenSearch</strong> pour le stockage et la recherche.</p>
+
+<h2>🔍 L'exemple concret : un log structuré</h2>
+<pre><code class="txt">
+Non structuré : Paiement refusé pour la commande 4817 (client 42) après 3 essais
+Structuré     : {"time":"2026-11-19T19:02:11Z","level":"error","service":"paiement",
+                 "event":"payment_refused","order_id":4817,"client_id":42,"retries":3,
+                 "trace_id":"4bf92f3577b34da6"}
+# Le log structuré se filtre facilement (« toutes les erreurs du paiement pour le client 42 »)
+# et le trace_id permet de sauter du log à la trace complète de la requête.
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Monitoring ≠ observabilité</strong> : le monitoring surveille des indicateurs connus d'avance, l'observabilité permet d'explorer des problèmes inconnus.</li>
+<li><strong>Métriques = nombres agrégés. Logs = événements détaillés. Traces = parcours d'une requête.</strong> Chaque question d'examen vise souvent ces définitions.</li>
+<li>Les logs des Pods disparaissent avec eux si on ne les <strong>centralise</strong> pas.</li>
+<li>Un agent de logs se déploie typiquement en <strong>DaemonSet</strong>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Trois piliers : <strong>métriques</strong> (combien), <strong>logs</strong> (quoi), <strong>traces</strong> (où, parcours entre services).</li>
+<li>Logs sur stdout → agent par node (<strong>DaemonSet</strong>, Fluent Bit/Fluentd) → stockage central.</li>
+<li>Logs <strong>structurés</strong> (JSON) et corrélation par <code>trace_id</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Tu retrouves le DaemonSet <span class="spiral">🔁 Core Concepts</span>, le sidecar de logs <span class="spiral">🔁 Le Pod</span> et stdout <span class="spiral">🔁 12-factor</span>. Commençons par le signal le plus utilisé pour alerter : les <strong>métriques</strong>, avec le duo Prometheus et Grafana.</p></div>
+</main>
+</body>
+</html>

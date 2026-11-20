@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dimensionner son application · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="ckad/04-application-environment-configuration-and-security/05-resource-requirements/01-dimensionner-son-application"></script>
+</head>
+<body>
+<main class="content">
+<h1>Dimensionner son application</h1>
+<p class="lead">Écrire <code>requests</code> et <code>limits</code>, c'est facile. Choisir les <strong>bonnes valeurs</strong> demande de connaître les unités et de mesurer la consommation réelle.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Nora a mis <code>cpu: 2</code> et <code>memory: 4G</code> « pour être tranquille ». Résultat : deux réplicas suffisent à remplir un node, et le troisième reste Pending. Malik : « On mesure d'abord, on réserve ensuite. Et <code>4G</code>, ce n'est pas <code>4Gi</code>. »</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : les unités, la mesure, la marge</span>
+<ul>
+<li><strong>CPU</strong> : en cœurs. <code>1</code> = un cœur, <code>500m</code> = un demi-cœur (m = millicœur), <code>0.25</code> = <code>250m</code>.</li>
+<li><strong>Mémoire</strong> : en octets. <code>Mi</code>, <code>Gi</code> = puissances de 2 (1 Mi = 1 048 576 octets) ; <code>M</code>, <code>G</code> = puissances de 10. <code>128m</code> en mémoire = 0,128 octet : une erreur classique.</li>
+<li><strong>Mesurer</strong> : <code>kubectl top</code> (metrics-server) pour l'instant présent, un outil de monitoring pour les pics. Un VPA en mode recommandation propose des valeurs.</li>
+<li><strong>Règle simple</strong> : request ≈ consommation habituelle ; limit mémoire ≈ pic + marge ; limit CPU souvent absente, ou large.</li>
+</ul></div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 170" role="img" aria-label="Consommation mesurée et réglages">
+  <path d="M20,140 C80,130 120,100 160,105 C200,110 230,60 270,70 C310,80 340,120 380,110 C420,100 450,40 490,45 C530,50 560,110 600,100 L660,98" style="fill:none;stroke:var(--d-cp-s);stroke-width:2"/>
+  <line x1="20" y1="105" x2="660" y2="105" style="stroke:var(--d-node-s);stroke-dasharray:6 4"/><text class="ts tg" x="560" y="125">request ≈ habituel</text>
+  <line x1="20" y1="30" x2="660" y2="30" style="stroke:var(--d-red-s);stroke-width:2"/><text class="ts tr" x="520" y="24">limit mémoire = pic + marge</text>
+  <text class="ts" x="440" y="62">pic mesuré</text>
+  <text class="ts" x="20" y="162">consommation mémoire de fidelite sur une journée</text>
+</svg>
+<figcaption>Trop haut, on gaspille et on bloque le placement ; trop bas, on est tué (mémoire) ou ralenti (CPU).</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="sh">
+$ k top pod -n fidelite --containers
+POD             NAME       CPU(cores)   MEMORY(bytes)
+fidelite-7d…    fidelite   180m         210Mi
+fidelite-7d…    envoi-logs 3m           12Mi
+$ k top node
+NAME   CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)
+w1     1210m        30%      5120Mi          42%
+$ k describe node w1 | grep -A6 "Allocated resources"     # ce qui est réservé (requests)
+</code></pre>
+<pre><code class="yaml">
+resources:
+  requests: { cpu: 200m, memory: 256Mi }    # un peu au-dessus de l'habituel
+  limits:   { memory: 400Mi }               # pic observé ≈ 320Mi
+</code></pre>
+
+<div class="box clavier"><span class="box-title">⌨️ Au clavier</span>
+<pre><code class="sh">
+$ k top pod -n fidelite --sort-by=memory
+$ k set resources deploy/fidelite -n fidelite -c fidelite --requests=cpu=200m,memory=256Mi --limits=memory=400Mi
+$ k get deploy fidelite -n fidelite -o jsonpath='{.spec.template.spec.containers[0].resources}'
+</code></pre></div>
+
+<div class="box tache"><span class="box-title">🎯 Tâche type examen (3 %)</span>
+<div class="tache-ctx">ssh ckad-fidelite · namespace fidelite</div>
+<p>Écris dans <code>/opt/course/13/gourmand.txt</code> le nom du Pod du namespace <code>fidelite</code> qui consomme le plus de mémoire. Puis donne au conteneur <code>fidelite</code> du Deployment <code>fidelite</code> une request de 300m CPU et 256Mi, et une limit de 512Mi.</p>
+<details><summary>Voir la solution</summary>
+<pre><code class="sh">
+$ k top pod -n fidelite --sort-by=memory --no-headers | head -1 | awk '{print $1}' &gt; /opt/course/13/gourmand.txt
+$ k set resources deployment/fidelite -n fidelite -c fidelite --requests=cpu=300m,memory=256Mi --limits=memory=512Mi
+</code></pre></details></div>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><code>memory: 128m</code> : 0,128 octet ! On écrit <code>128Mi</code>.</li>
+<li><code>4G</code> ≠ <code>4Gi</code> (environ 7 % d'écart).</li>
+<li><code>kubectl top</code> a besoin de metrics-server ; sans lui : « Metrics API not available ».</li>
+<li>Des requests gonflées « par sécurité » empêchent le placement d'autres Pods et coûtent cher.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>CPU : cœurs et millicœurs (<code>m</code>). Mémoire : <code>Mi</code>, <code>Gi</code>.</li>
+<li>Mesurer avec <code>kubectl top</code> (et le monitoring), puis régler.</li>
+<li><code>set resources -c conteneur</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Le VPA et le HPA ont été présentés en <span class="spiral">🔁 KCNA (autoscaling)</span>. Sous-domaine suivant : les données sensibles, avec les Secrets.</p></div>
+</main>
+</body>
+</html>

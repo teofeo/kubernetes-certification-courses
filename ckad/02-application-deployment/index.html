@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Domaine 2 : Application Deployment · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../assets/css/style.css">
+<script src="../../assets/js/nav.js" data-page="ckad/02-application-deployment/index"></script>
+</head>
+<body>
+<main class="content">
+<div class="badges"><span class="badge">CKAD · Domaine 2</span><span class="badge muted">20 % de l'examen</span></div>
+<h1>Domaine 2 : Application Deployment</h1>
+<p class="lead">Livrer une nouvelle version sans casser l'ancienne : rolling update, blue/green, canary. Et installer des applications toutes prêtes avec Helm, ou adapter des manifestes par environnement avec Kustomize.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Où en est CloudPizza ?</span>
+<p><code>fidelite</code> 1.0 tourne. La 1.1 corrige un bug, la 2.0 change le calcul des points. Bruno : « La 2.0, je veux d'abord la tester sur une petite partie des clients. » Jade : « Et la franchise de Lyon veut installer <code>fidelite</code> chez elle : il faut un chart Helm. »</p>
+</div>
+
+<h2>Ce que tu vas apprendre (ordre de lecture)</h2>
+<ol>
+<li><strong>Stratégies de déploiement (2.1)</strong> : blue/green et canary avec les seules primitives de Kubernetes.</li>
+<li><strong>Rolling updates (2.2)</strong> : régler, suivre, mettre en pause, revenir en arrière.</li>
+<li><strong>Helm (2.3)</strong> : installer, configurer, mettre à jour et revenir en arrière avec des charts existants.</li>
+<li><strong>Kustomize (2.4)</strong> : une base, des overlays, des patches.</li>
+</ol>
+<div data-toc="domain"></div>
+</main>
+</body>
+</html>

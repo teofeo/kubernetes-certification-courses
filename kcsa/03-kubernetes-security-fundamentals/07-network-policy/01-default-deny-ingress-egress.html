@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Default deny, ingress et egress · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcsa/03-kubernetes-security-fundamentals/07-network-policy/01-default-deny-ingress-egress"></script>
+</head>
+<body>
+<main class="content">
+<h1>Default deny, ingress et egress</h1>
+<p class="lead">Par défaut, tous les Pods parlent à tous les Pods. Une stratégie sûre inverse la logique : <strong>tout est fermé</strong>, puis on ouvre flux par flux, dans les deux sens.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Depuis le Pod compromis de <code>livraison</code>, l'attaquant a joint <code>postgres</code> directement sur le port 5432, puis Internet pour télécharger son mineur. Or <code>livraison</code> n'a besoin que de parler à <code>commandes</code> et à l'API de cartographie.</p>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée : liste blanche, entrée et sortie</span>
+<ul>
+<li>Une NetworkPolicy <strong>sélectionne des Pods</strong> (<code>podSelector</code>) et déclare ce qui est <strong>autorisé</strong> en <strong>Ingress</strong> (entrant) et/ou <strong>Egress</strong> (sortant).</li>
+<li>Dès qu'un Pod est sélectionné pour un sens, tout ce qui n'est pas autorisé dans ce sens est <strong>refusé</strong>.</li>
+<li>Les politiques <strong>s'additionnent</strong> (union des autorisations) ; il n'existe pas de règle « deny » dans l'API standard.</li>
+<li>C'est le <strong>plugin CNI</strong> qui les applique (Calico, Cilium…). Sans support CNI, elles n'ont aucun effet.</li>
+</ul>
+</div>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 220" role="img" aria-label="Flux autorisés après un default deny">
+  <rect class="pd" x="10" y="80" width="110" height="50" rx="10"/><text class="t tb" x="65" y="110">front</text>
+  <rect class="pd" x="190" y="80" width="120" height="50" rx="10"/><text class="t tb" x="250" y="110">commandes</text>
+  <rect class="pd" x="380" y="20" width="120" height="50" rx="10"/><text class="t tb" x="440" y="50">livraison</text>
+  <rect class="pu" x="380" y="140" width="120" height="50" rx="10"/><text class="t tb" x="440" y="170">postgres</text>
+  <rect class="gr" x="560" y="20" width="110" height="50" rx="10"/><text class="t tb" x="615" y="44">Internet</text><text class="t ts" x="615" y="60">API carto</text>
+  <rect class="cp" x="560" y="140" width="110" height="50" rx="10"/><text class="t tb" x="615" y="170">CoreDNS</text>
+  <path class="lng" d="M120,105 H186"/><path class="lng" d="M310,95 C340,95 350,50 376,48"/><path class="lng" d="M310,115 C340,115 350,160 376,162"/>
+  <path class="lng" d="M500,40 H556"/><path class="lnd" d="M500,55 C530,100 540,140 556,160"/>
+  <path class="lnr" d="M440,70 V136"/><text class="t ts tr" x="470" y="106">⛔</text>
+  <text class="t ts" x="340" y="212">vert = autorisé · rouge = refusé (livraison → postgres) · pointillé = DNS à autoriser</text>
+</svg>
+<figcaption>Après le default deny, chaque flèche verte est une règle explicite.</figcaption>
+</figure>
+
+<h2>🔍 L'exemple concret</h2>
+<pre><code class="yaml">
+# 1) tout fermer, entrée ET sortie, pour tout le namespace
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: cloudpizza
+spec:
+  podSelector: {}                 # {} = tous les Pods du namespace
+  policyTypes: ["Ingress", "Egress"]   # aucune règle listée = rien d'autorisé
+---
+# 2) autoriser le DNS pour tous (sinon plus aucun nom ne se résout)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: autoriser-dns
+  namespace: cloudpizza
+spec:
+  podSelector: {}
+  policyTypes: ["Egress"]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: kube-system }
+      podSelector:
+        matchLabels: { k8s-app: kube-dns }
+    ports:
+    - { protocol: UDP, port: 53 }
+    - { protocol: TCP, port: 53 }
+---
+# 3) postgres n'accepte que commandes, sur 5432
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-entrant
+  namespace: cloudpizza
+spec:
+  podSelector:
+    matchLabels: { app: postgres }
+  policyTypes: ["Ingress"]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels: { app: commandes }
+    ports:
+    - { protocol: TCP, port: 5432 }
+</code></pre>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li>Un default deny <strong>Egress</strong> bloque aussi le <strong>DNS</strong> : à autoriser explicitement (UDP et TCP 53).</li>
+<li>Pour qu'un flux A → B passe avec deny partout, il faut <strong>deux autorisations</strong> : egress depuis A <em>et</em> ingress vers B.</li>
+<li>Les NetworkPolicies sont <strong>namespacées</strong> : une politique ne sélectionne que les Pods de son namespace.</li>
+<li>Les Pods en <code>hostNetwork</code> échappent généralement aux NetworkPolicies.</li>
+<li>Sans CNI compatible (par exemple Flannel seul), les politiques sont acceptées par l'API mais <strong>ignorées</strong>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li>Commencer par <code>podSelector: {}</code> + <code>policyTypes: [Ingress, Egress]</code> sans règle = default deny.</li>
+<li>Ouvrir ensuite chaque flux, dans les deux sens, et le DNS.</li>
+<li>Autorisations additives, appliquées par le CNI.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p><span class="spiral">🔁 NetworkPolicy</span> a été vue en KCNA. La page suivante traite des sélecteurs (et du piège ET/OU). On reverra le réseau plat en <strong>Container Networking</strong> (2.9) et <strong>Attacker on the Network</strong> (4.5).</p></div>
+</main>
+</body>
+</html>

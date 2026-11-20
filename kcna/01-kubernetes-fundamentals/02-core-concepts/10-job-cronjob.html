@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Job et CronJob · Cours Kubernetes</title>
+<link rel="stylesheet" href="../../../assets/css/style.css">
+<script src="../../../assets/js/nav.js" data-page="kcna/01-kubernetes-fundamentals/02-core-concepts/10-job-cronjob"></script>
+</head>
+<body>
+<main class="content">
+<h1>Job et CronJob</h1>
+<p class="lead">Tout ne tourne pas en continu. Certains traitements doivent s'exécuter, réussir, puis s'arrêter. Parfois tous les soirs à heure fixe.</p>
+
+<div class="box scenario"><span class="box-title">🍕 Le scénario</span>
+<p>Chaque nuit à 2 h, Bruno veut recevoir le <strong>rapport des ventes</strong> de la journée. Et une seule fois, Malik doit lancer une <strong>migration</strong> de la base de données avant la sortie de la version 1.3.</p>
+<div class="dialog"><p><b>Malik :</b> Si je mets ça dans un Deployment, il va relancer le script en boucle dès qu'il se termine !</p>
+<p><b>Jade :</b> Exactement. Il faut un objet fait pour les tâches qui se <em>terminent</em>.</p></div>
+</div>
+
+<div class="box idea"><span class="box-title">💡 L'idée</span>
+<ul>
+<li>Un <strong>Job</strong> crée un ou plusieurs Pods et s'assure qu'un certain nombre d'entre eux <strong>se terminent avec succès</strong>. En cas d'échec, il réessaie, dans une limite donnée.</li>
+<li>Un <strong>CronJob</strong> crée un Job <strong>selon un calendrier</strong>, écrit dans la syntaxe <em>cron</em> d'Unix.</li>
+</ul>
+<p>Le Pod d'un Job doit avoir <code>restartPolicy: OnFailure</code> ou <code>Never</code> (pas <code>Always</code>, sinon il ne se terminerait jamais).</p>
+</div>
+
+<h2>🔍 L'exemple concret : la migration (Job)</h2>
+<pre><code class="yaml">
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migration-v13
+spec:
+  backoffLimit: 3                 # 3 nouvelles tentatives au maximum en cas d'échec
+  completions: 1                  # il faut 1 réussite (défaut)
+  parallelism: 1                  # 1 Pod à la fois (défaut)
+  ttlSecondsAfterFinished: 3600   # nettoyer le Job 1 h après la fin
+  template:
+    spec:
+      restartPolicy: Never        # Never ou OnFailure, jamais Always
+      containers:
+      - name: migrate
+        image: registry.cloudpizza.fr/commandes:1.3
+        command: ["python", "manage.py", "migrate"]
+</code></pre>
+
+<h2>🔍 L'exemple concret : le rapport (CronJob)</h2>
+<pre><code class="yaml">
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: rapport-ventes
+spec:
+  schedule: "0 2 * * *"           # minute heure jour-du-mois mois jour-de-semaine → tous les jours à 2 h 00
+  concurrencyPolicy: Forbid       # ne pas lancer un rapport si le précédent tourne encore
+  jobTemplate:                    # le modèle du Job créé à chaque déclenchement
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+          - name: rapport
+            image: registry.cloudpizza.fr/rapports:2.0
+</code></pre>
+
+<h2>🗺️ Le schéma</h2>
+<figure class="schema">
+<svg viewBox="0 0 680 150" role="img" aria-label="CronJob crée des Jobs qui créent des Pods">
+  <rect class="cp" x="20" y="45" width="160" height="60" rx="10"/><text class="t tb" x="100" y="70">CronJob</text><text class="t ts" x="100" y="90">« 0 2 * * * »</text>
+  <rect class="b" x="260" y="45" width="160" height="60" rx="10"/><text class="t tb" x="340" y="70">Job</text><text class="t ts" x="340" y="90">un par nuit</text>
+  <rect class="pd" x="500" y="45" width="160" height="60" rx="10"/><text class="t tb" x="580" y="70">Pod</text><text class="t ts" x="580" y="90">→ Succeeded ✓</text>
+  <path class="ln" d="M180,75 H256"/><text class="t ts" x="218" y="65">crée</text>
+  <path class="ln" d="M420,75 H496"/><text class="t ts" x="458" y="65">crée</text>
+</svg>
+<figcaption>CronJob → Job → Pod. Même logique d'étages que Deployment → ReplicaSet → Pod.</figcaption>
+</figure>
+
+<div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
+<ul>
+<li><strong>Job ≠ CronJob</strong> : le Job s'exécute une fois (jusqu'au succès), le CronJob crée des Jobs de façon répétée.</li>
+<li><strong><code>restartPolicy: Always</code> est interdit</strong> dans un Job.</li>
+<li>Un Pod de Job réussi passe en <code>Succeeded</code> (affiché <code>Completed</code> par kubectl) : ce n'est pas une erreur.</li>
+<li>L'heure du <code>schedule</code> suit le fuseau du controller-manager (souvent UTC), sauf si l'on précise <code>timeZone</code>.</li>
+</ul></div>
+
+<div class="box retenir"><span class="box-title">📌 À retenir</span>
+<ul>
+<li><strong>Job</strong> : tâche qui doit se terminer avec succès (<code>completions</code>, <code>parallelism</code>, <code>backoffLimit</code>).</li>
+<li><strong>CronJob</strong> : crée des Jobs selon un calendrier cron (<code>schedule</code>).</li>
+<li><code>restartPolicy</code> : <code>OnFailure</code> ou <code>Never</code>.</li>
+<li>Les deux sont dans le groupe <code>batch/v1</code>.</li>
+</ul></div>
+
+<div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
+<p>Récapitulons les <strong>workloads</strong> : Deployment (stateless), StatefulSet (stateful), DaemonSet (un par node), Job et CronJob (tâches finies). Il manque une chose : la <strong>configuration</strong>. L'adresse de la base, le mot de passe de la banque… Pas question de les graver dans l'image. Dernière page du sous-domaine !</p></div>
+</main>
+</body>
+</html>
