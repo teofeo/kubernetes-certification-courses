@@ -251,5 +251,6 @@
         "Faux : l'ASF est une fondation distincte.",
         "Faux : Google a donné Kubernetes à la CNCF, mais il ne la contrôle pas.",
         "Faux : l'OCI est un autre projet de la Linux Foundation."],
-    e: "La CNCF est une fondation de la Linux Foundation, comme l'OCI ou la CD Foundation.", p: "05-cncf-landscape-et-maturite" }
+    e: "La CNCF est une fondation de la Linux Foundation, comme l'OCI ou la CD Foundation.", p: "05-cncf-landscape-et-maturite" },
+  {"q": "Parmi ces projets, lesquels sont gradués à la CNCF ? (2 réponses)", "k": 2, "o": ["OpenTelemetry", "Kyverno", "Backstage", "OpenCost"], "x": ["Juste : OpenTelemetry est gradué à la CNCF.", "Juste : Kyverno est gradué à la CNCF.", "Faux : Backstage est en incubation (incubating).", "Faux : OpenCost est en incubation (incubating)."], "e": "OpenTelemetry et Kyverno sont gradués. Backstage et OpenCost sont incubating. Les statuts évoluent : la référence est cncf.io/projects.", "p": "05-cncf-landscape-et-maturite"}
 ]});

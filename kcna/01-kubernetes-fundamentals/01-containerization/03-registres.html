@@ -69,11 +69,30 @@ d4e5f6: Pull complete                      # seule la nouvelle couche est télé
 <tr><td><strong>Harbor</strong></td><td>Registre open source à installer chez soi. Projet <strong>gradué de la CNCF</strong>, avec scan de vulnérabilités et signatures.</td></tr>
 </table></div>
 
+<h2>Dans Kubernetes : quand le kubelet tire-t-il l'image ?</h2>
+<p>C'est le champ <code>imagePullPolicy</code> de chaque conteneur qui décide :</p>
+<div class="table-wrap"><table>
+<tr><th>Valeur</th><th>Comportement</th></tr>
+<tr><td><code>IfNotPresent</code></td><td>Tire l'image seulement si elle n'est pas déjà sur le node.</td></tr>
+<tr><td><code>Always</code></td><td>Interroge le registre à chaque démarrage de conteneur. Si le digest n'a pas changé, les couches en cache sont réutilisées.</td></tr>
+<tr><td><code>Never</code></td><td>Ne tire jamais : l'image doit déjà être présente sur le node, sinon le conteneur ne démarre pas (<code>ErrImageNeverPull</code>).</td></tr>
+</table></div>
+<p>Si on ne précise rien, la valeur par défaut dépend du tag : <strong><code>Always</code></strong> pour le tag <code>:latest</code> (ou sans tag), <strong><code>IfNotPresent</code></strong> pour tous les autres tags. Une image référencée par son digest (<code>@sha256:…</code>) est la façon la plus sûre de savoir exactement ce qui tourne.</p>
+<pre><code class="yaml">
+containers:
+- name: api
+  image: registry.cloudpizza.fr/equipe-back/commandes:1.1
+  imagePullPolicy: IfNotPresent      # (déjà la valeur par défaut pour un tag autre que latest)
+imagePullSecrets:                    # au niveau du Pod : les identifiants du registre privé
+- name: registre-cloudpizza          # un Secret de type kubernetes.io/dockerconfigjson
+</code></pre>
+
 <div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
 <ul>
 <li><strong>Registre ≠ repository.</strong> Le registre est le serveur, le repository est une collection de versions d'une image.</li>
 <li><strong>Une image publique n'est pas forcément sûre.</strong> N'importe qui peut publier sur Docker Hub. On privilégie les images officielles ou vérifiées, et on les scanne.</li>
-<li>Pour tirer depuis un registre privé, Kubernetes a besoin d'identifiants : on les fournit via un Secret de type <code>imagePullSecrets</code> (on le reverra).</li>
+<li>Pour tirer depuis un registre privé, Kubernetes a besoin d'identifiants : on les met dans un Secret de type <code>kubernetes.io/dockerconfigjson</code>, référencé dans le Pod par le champ <code>imagePullSecrets</code> (ou attaché au ServiceAccount).</li>
+<li><strong>Le défaut de <code>imagePullPolicy</code> dépend du tag</strong> : <code>Always</code> pour <code>:latest</code> ou sans tag, <code>IfNotPresent</code> sinon. Republier une image sous le même tag (hors latest) peut donc laisser l'ancienne version sur les nodes qui l'ont déjà.</li>
 </ul></div>
 
 <div class="box retenir"><span class="box-title">📌 À retenir</span>
@@ -81,6 +100,7 @@ d4e5f6: Pull complete                      # seule la nouvelle couche est télé
 <li>Un registre <strong>stocke et distribue</strong> les images : <code>push</code> pour envoyer, <code>pull</code> pour récupérer.</li>
 <li>Nom complet : <code>registre/chemin/dépôt:tag</code>. Docker Hub est le registre par défaut.</li>
 <li>Seules les couches manquantes sont téléchargées.</li>
+<li><code>imagePullPolicy</code> : <code>IfNotPresent</code>, <code>Always</code> (défaut pour <code>latest</code>), <code>Never</code>. Registre privé : <code>imagePullSecrets</code>.</li>
 <li><strong>Harbor</strong> est le registre open source de la CNCF.</li>
 </ul></div>
 

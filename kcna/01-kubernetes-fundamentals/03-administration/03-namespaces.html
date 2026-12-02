@@ -74,6 +74,16 @@ $ kubectl get pods -A                      # tous les namespaces
 <figcaption>Les namespaces rangent les objets. Ce ne sont pas des murs réseau.</figcaption>
 </figure>
 
+<h2>Partager un cluster : la multi-tenancy</h2>
+<p>Faire cohabiter plusieurs équipes ou clients (des <em>tenants</em>) sur un même cluster s'appelle la <strong>multi-tenancy</strong>. Le namespace en est la brique de base, mais il ne suffit pas seul. On l'accompagne de :</p>
+<ul>
+<li><strong>RBAC</strong> par namespace (qui peut faire quoi chez qui) ;</li>
+<li><strong>ResourceQuota</strong> et <strong>LimitRange</strong> (personne ne mange tout le cluster) ;</li>
+<li><strong>NetworkPolicies</strong> (isolation réseau) et <strong>Pod Security</strong> (pas de Pod privilégié) ;</li>
+<li>pour une isolation forte entre clients qui ne se font pas confiance : des <strong>clusters séparés</strong> ou des clusters virtuels (vCluster).</li>
+</ul>
+<p>Isolation « douce » (<em>soft</em>) entre équipes de confiance avec des namespaces, isolation « forte » (<em>hard</em>) avec des clusters dédiés : c'est un compromis entre coût et sécurité.</p>
+
 <div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
 <ul>
 <li><strong>Un namespace n'isole pas le réseau</strong> par défaut : un Pod de <code>recette</code> peut joindre un Pod de <code>cloudpizza</code>. Pour bloquer, il faut des <strong>NetworkPolicies</strong>.</li>
@@ -88,6 +98,7 @@ $ kubectl get pods -A                      # tous les namespaces
 <li>Par défaut : <code>default</code>, <code>kube-system</code>, <code>kube-public</code>, <code>kube-node-lease</code>.</li>
 <li><code>ResourceQuota</code> plafonne un namespace, <code>LimitRange</code> donne des valeurs par défaut aux conteneurs.</li>
 <li>Pas d'isolation réseau sans NetworkPolicy. Certains objets sont hors namespace.</li>
+<li><strong>Multi-tenancy</strong> = namespaces + RBAC + quotas + NetworkPolicies + Pod Security ; clusters séparés pour une isolation forte.</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>

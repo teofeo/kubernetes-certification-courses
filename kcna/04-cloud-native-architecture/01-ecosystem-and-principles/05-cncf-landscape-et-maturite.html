@@ -41,11 +41,11 @@
 <h2>Les grandes catégories du Landscape</h2>
 <div class="table-wrap"><table>
 <tr><th>Catégorie</th><th>Exemples (projets CNCF gradués en gras)</th></tr>
-<tr><td>Provisioning (outillage, sécurité, registres)</td><td><strong>Harbor</strong>, <strong>OPA</strong>, <strong>Falco</strong>, <strong>TUF</strong>, Kyverno</td></tr>
+<tr><td>Provisioning (outillage, sécurité, registres)</td><td><strong>Harbor</strong>, <strong>OPA</strong>, <strong>Falco</strong>, <strong>TUF</strong>, <strong>Kyverno</strong></td></tr>
 <tr><td>Runtime (conteneurs, stockage, réseau)</td><td><strong>containerd</strong>, <strong>CRI-O</strong>, <strong>Rook</strong>, <strong>Cilium</strong>, CNI</td></tr>
 <tr><td>Orchestration &amp; Management</td><td><strong>Kubernetes</strong>, <strong>CoreDNS</strong>, <strong>Envoy</strong>, <strong>Istio</strong>, <strong>Linkerd</strong>, <strong>etcd</strong>, gRPC</td></tr>
 <tr><td>App Definition &amp; Development</td><td><strong>Helm</strong>, <strong>Argo</strong>, <strong>Flux</strong>, <strong>KEDA</strong>, <strong>CloudEvents</strong>, Backstage</td></tr>
-<tr><td>Observability &amp; Analysis</td><td><strong>Prometheus</strong>, <strong>Jaeger</strong>, <strong>Fluentd</strong>, OpenTelemetry, Cortex, Thanos</td></tr>
+<tr><td>Observability &amp; Analysis</td><td><strong>Prometheus</strong>, <strong>Jaeger</strong>, <strong>Fluentd</strong>, <strong>OpenTelemetry</strong>, Cortex, Thanos</td></tr>
 <tr><td>Platform</td><td>Distributions Kubernetes certifiées, PaaS, services managés</td></tr>
 </table></div>
 <p class="notice">Les niveaux évoluent avec le temps : vérifie la page du projet sur <code>cncf.io/projects</code> pour son statut actuel.</p>
@@ -53,7 +53,7 @@
 <h2>🔍 L'exemple concret : comment Jade choisit</h2>
 <ol>
 <li>Elle filtre le Landscape sur « Observability ».</li>
-<li>Elle repère les projets <strong>gradués</strong> : Prometheus pour les métriques, Jaeger pour les traces, Fluentd pour les logs. Et OpenTelemetry, devenu le standard de l'instrumentation, même si son statut est à vérifier sur la page du projet.</li>
+<li>Elle repère les projets <strong>gradués</strong> : Prometheus pour les métriques, Jaeger pour les traces, Fluentd pour les logs, et <strong>OpenTelemetry</strong>, devenu le standard de l'instrumentation.</li>
 <li>Elle regarde l'activité (contributeurs, versions récentes) et les utilisateurs de référence.</li>
 <li>Décision : Prometheus + Grafana pour les métriques, OpenTelemetry pour instrumenter les services.</li>
 </ol>
@@ -71,7 +71,7 @@
 <li>CNCF = fondation neutre, membre de la Linux Foundation, qui héberge les projets cloud native.</li>
 <li>Maturité : <strong>Sandbox</strong> → <strong>Incubating</strong> → <strong>Graduated</strong>, décidée par le <strong>TOC</strong>.</li>
 <li>Le <strong>Landscape</strong> cartographie tout l'écosystème, par catégories.</li>
-<li>Gradués à connaître : Kubernetes, Prometheus, Envoy, CoreDNS, containerd, etcd, Helm, Argo, Flux, Istio, Linkerd, Harbor, Jaeger, Cilium…</li>
+<li>Gradués à connaître : Kubernetes, Prometheus, Envoy, CoreDNS, containerd, etcd, Helm, Argo, Flux, Istio, Linkerd, Harbor, Jaeger, Cilium, OpenTelemetry, Kyverno, KEDA, Knative…</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>

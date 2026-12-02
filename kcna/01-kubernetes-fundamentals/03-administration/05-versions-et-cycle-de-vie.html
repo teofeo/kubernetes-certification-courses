@@ -59,6 +59,21 @@ w1     Ready    v1.34.2
 w2     Ready    v1.33.6    # sera mis à jour ensuite : l'écart est toléré
 </code></pre>
 
+<h2>Le PodDisruptionBudget : le garde-fou du drain</h2>
+<p>Et si le <code>drain</code> expulsait d'un coup les 3 Pods de <code>commandes</code>, parce qu'ils sont tous sur le même node ? Un <strong>PodDisruptionBudget</strong> (PDB) fixe le nombre minimum de Pods qui doivent rester disponibles pendant les <strong>perturbations volontaires</strong> : <code>drain</code>, mise à jour d'un node, Cluster Autoscaler qui retire un node…</p>
+<pre><code class="yaml">
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: commandes
+spec:
+  minAvailable: 2              # toujours au moins 2 Pods prêts (ou maxUnavailable: 1)
+  selector:
+    matchLabels:
+      app: commandes           # les Pods protégés, sélectionnés par label
+</code></pre>
+<p>Le <code>drain</code> utilise l'API d'éviction, qui respecte les PDB : s'il faut expulser un 3ᵉ Pod alors qu'il n'en reste que 2, il <strong>attend</strong> que les Pods recréés ailleurs soient prêts.</p>
+
 <h2>Les dépréciations</h2>
 <p>Quand une version d'API disparaît (par exemple une version <code>beta</code> remplacée par <code>v1</code>), elle est d'abord <strong>dépréciée</strong> pendant plusieurs versions, avec des avertissements. Avant chaque mise à jour, on vérifie que nos manifestes n'utilisent pas d'API retirées.</p>
 
@@ -66,7 +81,7 @@ w2     Ready    v1.33.6    # sera mis à jour ensuite : l'écart est toléré
 <div class="table-wrap"><table>
 <tr><th>Type</th><th>Exemples</th><th>Pour qui ?</th></tr>
 <tr><td><strong>Managé</strong> (le cloud gère le control plane)</td><td>Amazon EKS, Google GKE, Azure AKS…</td><td>La plupart des entreprises en production</td></tr>
-<tr><td><strong>Installé soi-même</strong></td><td><strong>kubeadm</strong> (l'outil officiel), Kubespray, Talos…</td><td>Sur ses propres serveurs, ou pour tout contrôler</td></tr>
+<tr><td><strong>Installé soi-même</strong></td><td><strong>kubeadm</strong> (l'outil officiel), Kubespray, Talos… et <strong>Cluster API</strong> pour créer et mettre à jour des clusters de façon déclarative, avec des objets Kubernetes</td><td>Sur ses propres serveurs, ou pour tout contrôler</td></tr>
 <tr><td><strong>Léger</strong></td><td>k3s, k0s, MicroK8s</td><td>Edge, IoT, petites machines</td></tr>
 <tr><td><strong>Local</strong> (pour apprendre)</td><td>kind (des nodes dans des conteneurs), minikube</td><td>Le poste du développeur</td></tr>
 </table></div>
@@ -76,6 +91,7 @@ w2     Ready    v1.33.6    # sera mis à jour ensuite : l'écart est toléré
 <ul>
 <li><strong>On ne saute pas de version mineure</strong> sur le control plane : 1.32 → 1.33 → 1.34.</li>
 <li><strong>Le kubelet ne doit jamais être plus récent que l'API server.</strong></li>
+<li><strong>Un PDB ne protège pas des pannes</strong> (node qui crashe, OOM) : seulement des perturbations <em>volontaires</em> qui passent par l'API d'éviction. Supprimer un Pod avec <code>kubectl delete</code> ne le respecte pas non plus.</li>
 <li><strong><code>cordon</code> ≠ <code>drain</code></strong> : <code>cordon</code> empêche seulement les nouveaux Pods, <code>drain</code> expulse aussi ceux qui tournent.</li>
 <li>Un cluster managé n'est pas « sans maintenance » : il faut quand même suivre les versions et mettre à jour les nodes.</li>
 </ul></div>
@@ -85,7 +101,7 @@ w2     Ready    v1.33.6    # sera mis à jour ensuite : l'écart est toléré
 <li>Versions <code>1.MINEURE.CORRECTIF</code>, <strong>3 mineures par an</strong>, les 3 dernières maintenues (environ 14 mois).</li>
 <li>Ordre de mise à jour : <strong>control plane d'abord, puis les nodes</strong>, une mineure à la fois.</li>
 <li>kubelet : jusqu'à 3 mineures de retard sur l'API server. kubectl : ±1.</li>
-<li><code>cordon</code>, <code>drain</code>, <code>uncordon</code> pour maintenir un node sans coupure.</li>
+<li><code>cordon</code>, <code>drain</code>, <code>uncordon</code> pour maintenir un node sans coupure. Le <strong>PodDisruptionBudget</strong> (<code>minAvailable</code> / <code>maxUnavailable</code>) limite les expulsions simultanées.</li>
 <li>kubeadm (officiel), clusters managés, kind/minikube en local. Certified Kubernetes = conformité.</li>
 </ul></div>
 

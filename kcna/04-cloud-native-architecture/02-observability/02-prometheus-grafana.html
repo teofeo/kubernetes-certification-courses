@@ -53,6 +53,15 @@
 <li>Des <strong>exporters</strong> pour les logiciels tiers (postgres-exporter, redis-exporter…).</li>
 </ul>
 
+<h2>Les quatre types de métriques</h2>
+<div class="table-wrap"><table>
+<tr><th>Type</th><th>Comportement</th><th>Exemple chez CloudPizza</th></tr>
+<tr><td><strong>Counter</strong> (compteur)</td><td>Ne fait que monter (remis à zéro au redémarrage). On l'interroge avec <code>rate()</code> ou <code>increase()</code>.</td><td><code>http_requests_total</code>, commandes validées</td></tr>
+<tr><td><strong>Gauge</strong> (jauge)</td><td>Monte et descend : une valeur à un instant donné.</td><td>Mémoire utilisée, commandes en attente en cuisine</td></tr>
+<tr><td><strong>Histogram</strong></td><td>Range les observations dans des tranches (<em>buckets</em>, suffixe <code>_bucket</code>) avec <code>_sum</code> et <code>_count</code>. Permet de calculer des percentiles côté serveur (<code>histogram_quantile</code>).</td><td>Durée des requêtes : <code>http_request_duration_seconds</code></td></tr>
+<tr><td><strong>Summary</strong></td><td>Comme l'histogramme, mais les percentiles sont calculés <em>par l'application</em> : impossible de les agréger entre plusieurs Pods.</td><td>Percentile 99 de la latence d'un seul Pod</td></tr>
+</table></div>
+
 <h2>🔍 L'exemple concret</h2>
 <pre><code class="txt">
 # Ce que l'API commandes expose sur http://commandes:8080/metrics
@@ -90,6 +99,7 @@ groups:
 <div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
 <ul>
 <li><strong>Prometheus fonctionne en pull</strong> (sauf la Pushgateway).</li>
+<li><strong>Counter ≠ gauge</strong> : un nombre de requêtes qui ne fait que monter est un counter ; une mémoire utilisée qui monte et descend est une gauge. Pour une latence, on prend un <strong>histogram</strong>.</li>
 <li><strong>Prometheus ne fait pas les logs</strong>, seulement les métriques. <strong>Grafana ne stocke pas</strong> les métriques, il les affiche.</li>
 <li><strong>metrics-server ≠ Prometheus</strong> : metrics-server fournit uniquement les métriques CPU et mémoire instantanées (pour le HPA et <code>kubectl top</code>), sans historique.</li>
 <li>Des labels avec trop de valeurs différentes (un identifiant de commande, par exemple) font exploser le nombre de séries : c'est le problème de la <strong>cardinalité</strong>.</li>
@@ -98,6 +108,7 @@ groups:
 <div class="box retenir"><span class="box-title">📌 À retenir</span>
 <ul>
 <li><strong>Prometheus</strong> : pull sur <code>/metrics</code>, séries temporelles avec labels, <strong>PromQL</strong>, règles d'alerte. Gradué à la CNCF.</li>
+<li>Types de métriques : <strong>counter</strong> (monte), <strong>gauge</strong> (monte et descend), <strong>histogram</strong> (buckets), <strong>summary</strong>.</li>
 <li><strong>Alertmanager</strong> : regroupe, déduplique et route les alertes.</li>
 <li><strong>Grafana</strong> : tableaux de bord.</li>
 <li>Sources : applications, node-exporter, kube-state-metrics, kubelet/cAdvisor, exporters.</li>

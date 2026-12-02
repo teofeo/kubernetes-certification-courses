@@ -75,6 +75,15 @@ jobs:
 <li>Scan d'images : <strong>Trivy</strong>, Grype… Signature : <strong>cosign</strong> (Sigstore).</li>
 </ul>
 
+<h2>Et l'infrastructure ? L'Infrastructure as Code</h2>
+<p>Le cluster, le réseau, les bases managées et les comptes cloud se décrivent eux aussi dans des fichiers versionnés : c'est l'<strong>Infrastructure as Code</strong> (IaC). Mêmes bénéfices que pour l'application : revue en pull request, historique, environnements reproductibles, plus de clics manuels dans une console.</p>
+<ul>
+<li><strong>Terraform</strong> et son fork open source <strong>OpenTofu</strong> : on déclare les ressources (un cluster EKS, un réseau, un DNS), l'outil calcule un <em>plan</em> puis l'applique. L'état est gardé dans un fichier d'état (<em>state</em>).</li>
+<li><strong>Crossplane</strong> (projet gradué de la CNCF) : on gère l'infrastructure cloud <em>depuis Kubernetes</em>, avec des CRD (une base de données = un objet YAML). Des controllers réconcilient en continu, exactement comme pour un Deployment, et le GitOps s'applique aussi à l'infrastructure.</li>
+<li><strong>Cluster API</strong> : la même idée pour créer et mettre à jour des clusters Kubernetes.</li>
+<li>Pulumi (IaC dans un vrai langage de programmation), Ansible (configuration des machines), etc.</li>
+</ul>
+
 <div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
 <ul>
 <li><strong>Continuous Delivery ≠ Continuous Deployment</strong> : la différence est l'approbation humaine avant la production.</li>
@@ -88,6 +97,7 @@ jobs:
 <li><strong>CD</strong> : Continuous <em>Delivery</em> (prêt, validation humaine) ou <em>Deployment</em> (automatique jusqu'en production).</li>
 <li>Un <strong>artefact immuable</strong> construit une fois, promu d'environnement en environnement.</li>
 <li>Bénéfices : livraisons fréquentes, petites, fiables, et retour rapide en cas d'erreur.</li>
+<li><strong>Infrastructure as Code</strong> : l'infrastructure aussi est déclarée et versionnée (Terraform/OpenTofu, Crossplane, Cluster API).</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>

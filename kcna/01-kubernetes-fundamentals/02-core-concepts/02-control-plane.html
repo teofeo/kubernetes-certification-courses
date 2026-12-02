@@ -55,7 +55,7 @@
 <li>Une base de données <strong>clé-valeur distribuée</strong> et fiable, projet gradué de la CNCF.</li>
 <li>Elle stocke <strong>tout l'état du cluster</strong> : chaque objet, sa configuration, son statut.</li>
 <li>Elle utilise l'algorithme de consensus <strong>Raft</strong> : on la déploie en nombre impair (3 ou 5 membres) pour garder un <strong>quorum</strong> (une majorité) même si un membre tombe.</li>
-<li>Perdre etcd sans sauvegarde, c'est perdre le cluster. <strong>On sauvegarde etcd.</strong></li>
+<li>Perdre etcd sans sauvegarde, c'est perdre le cluster. <strong>On sauvegarde etcd</strong> (instantané avec <code>etcdctl snapshot save</code>). Pour sauvegarder les objets d'un namespace et les volumes, on utilise aussi des outils comme <strong>Velero</strong>.</li>
 </ul>
 
 <h3>kube-scheduler : le répartiteur</h3>

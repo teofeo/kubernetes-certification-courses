@@ -35,7 +35,7 @@
         "Les SIGs de Kubernetes",
         "Le Governing Board",
         "Les KCD"],
-    x: ["Juste : les TAGs (Security, Observability, Runtime…) apportent leur expertise au TOC.",
+    x: ["Juste : les TAGs (Security and Compliance, Infrastructure, Developer Experience…) apportent leur expertise au TOC.",
         "Faux : les SIGs appartiennent au projet Kubernetes, pas au TOC de la CNCF.",
         "Faux : le Governing Board ne donne pas de conseil technique.",
         "Faux : les KCD (Kubernetes Community Days) sont des événements locaux."],
@@ -209,5 +209,6 @@
         "Faux : cette expression ne parle pas de Pods ni de nodes.",
         "Faux : réduire les droits, c'est le moindre privilège.",
         "Faux : c'est l'inverse."],
-    e: "On scanne le code, les dépendances et les images dès la CI, plutôt que de découvrir les failles en production.", p: "03-les-roles-du-cloud-native" }
+    e: "On scanne le code, les dépendances et les images dès la CI, plutôt que de découvrir les failles en production.", p: "03-les-roles-du-cloud-native" },
+  {"q": "Quelle instance représente les entreprises utilisatrices (et non vendeuses) dans les décisions de la CNCF ?", "o": ["L'End User Technical Advisory Board (End User TAB)", "Le Governing Board", "Le Steering Committee de Kubernetes", "La Release Team"], "x": ["Juste : l'End User TAB porte la voix des utilisateurs finaux, issus de l'End User Community.", "Faux : le Governing Board gère le budget et la stratégie, il est surtout composé des entreprises membres.", "Faux : le Steering Committee gouverne le seul projet Kubernetes.", "Faux : la Release Team coordonne les versions de Kubernetes."], "e": "L'End User Community rassemble les entreprises utilisatrices ; l'End User TAB est leur voix dans les décisions de la CNCF.", "p": "01-gouvernance-cncf"}
 ]});
