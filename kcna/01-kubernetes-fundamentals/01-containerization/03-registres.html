@@ -66,7 +66,7 @@ d4e5f6: Pull complete                      # seule la nouvelle couche est télé
 <tr><td>Docker Hub</td><td>Le registre public par défaut, avec les images « officielles ».</td></tr>
 <tr><td>GitHub Container Registry, Quay.io</td><td>Registres publics ou privés hébergés.</td></tr>
 <tr><td>Amazon ECR, Google Artifact Registry, Azure ACR</td><td>Les registres des grands clouds.</td></tr>
-<tr><td><strong>Harbor</strong></td><td>Registre open source à installer chez soi. Projet <strong>gradué de la CNCF</strong>, avec scan de vulnérabilités et signatures.</td></tr>
+<tr><td><strong>Harbor</strong></td><td>Registre open source à installer chez soi. Projet <strong>gradué de la CNCF</strong>, avec scan de vulnérabilités, signatures et <strong>proxy cache</strong> (une copie locale des images tirées de Docker Hub : démarrages plus rapides, moins de dépendance à l’extérieur).</td></tr>
 </table></div>
 
 <h2>Dans Kubernetes : quand le kubelet tire-t-il l'image ?</h2>

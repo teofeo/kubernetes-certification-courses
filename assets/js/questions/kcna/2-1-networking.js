@@ -321,3 +321,37 @@
         "Faux : le Pod a un conteneur de plus, pas une copie de plus."],
     e: "Le mesh injecte automatiquement (via un webhook d'admission) un proxy sidecar dans chaque Pod du namespace.", p: "05-service-mesh" }
 ]});
+
+/* ---------- Ajouts du 2026-12-02 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "kcna-2.1", qs: [
+  { q: "Depuis un Pod du namespace `cloudpizza`, `curl http://paiement` fonctionne sans nom complet. Pourquoi ?",
+    o: ["Le fichier `/etc/resolv.conf` du Pod contient des domaines de recherche, dont `cloudpizza.svc.cluster.local`",
+        "kube-proxy traduit les noms courts en adresses IP",
+        "Le Service `paiement` est visible dans tous les namespaces sous son nom court",
+        "Le nom est enregistré dans `/etc/hosts` de chaque node"],
+    x: ["Juste : le kubelet ajoute des domaines de recherche (`<namespace>.svc.cluster.local`, `svc.cluster.local`, `cluster.local`). Le nom court est complété automatiquement.",
+        "Faux : kube-proxy gère le routage vers les Pods, pas la résolution de noms. C'est le rôle de CoreDNS.",
+        "Faux : depuis un autre namespace, le nom court ne fonctionne pas. Il faut au moins `paiement.cloudpizza`.",
+        "Faux : les noms des Services sont servis par CoreDNS, pas par `/etc/hosts`."],
+    e: "Nom court = même namespace. Autre namespace = `<service>.<namespace>`. Le nom complet est `<service>.<namespace>.svc.cluster.local`.", p: "03-dns" },
+  { q: "Pour un Service ClusterIP classique, que renvoie la résolution DNS de son nom ?",
+    o: ["La ClusterIP, une adresse virtuelle stable",
+        "La liste des adresses IP de tous les Pods",
+        "L'adresse IP du node qui héberge le Service",
+        "L'adresse de CoreDNS"],
+    x: ["Juste : le client appelle l'IP virtuelle, et kube-proxy (ou le CNI) répartit le trafic vers les Pods.",
+        "Faux : c'est le comportement d'un Service headless (`clusterIP: None`).",
+        "Faux : un Service n'est hébergé sur aucun node, c'est une règle réseau présente partout.",
+        "Faux : CoreDNS répond à la question, mais l'adresse renvoyée est celle du Service."],
+    e: "ClusterIP → une IP virtuelle stable. Headless → les IP des Pods directement.", p: "03-dns" },
+  { q: "D'où vient l'adresse IP attribuée à un Pod ?",
+    o: ["Du plugin CNI, qui la choisit dans la plage d'adresses réservée aux Pods",
+        "Du Service qui sélectionne le Pod",
+        "De kube-proxy, au démarrage du Pod",
+        "Du serveur DHCP du datacenter"],
+    x: ["Juste : quand le kubelet crée le Pod, il appelle le plugin CNI, qui configure l'interface réseau et attribue l'adresse.",
+        "Faux : le Service a sa propre IP (ClusterIP) et ne fournit pas celle des Pods.",
+        "Faux : kube-proxy programme les règles des Services, il n'attribue pas d'adresses.",
+        "Faux : le réseau des Pods est géré dans le cluster, par le CNI."],
+    e: "Le CNI branche chaque Pod au réseau et lui donne son IP. Cette IP change quand le Pod est recréé : d'où les Services.", p: "01-modele-reseau-et-cni" }
+]});

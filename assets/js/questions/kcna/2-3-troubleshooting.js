@@ -241,3 +241,17 @@
         "Faux : le type de Service ne change rien à la consommation mémoire du conteneur."],
     e: "On dimensionne correctement la mémoire et/ou on répartit la charge. Supprimer les limites rendrait le Pod BestEffort, expulsé en premier, et menacerait ses voisins.", p: "04-enquetes-cloudpizza" }
 ]});
+
+/* ---------- Ajouts du 2026-12-02 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "kcna-2.3", qs: [
+  { q: "Un objet reste en `Terminating` depuis des heures, alors que son node est sain. Quelle cause rechercher ?",
+    o: ["Un finalizer qui n'a pas été retiré : la suppression attend qu'un controller ait fini son ménage",
+        "Un `CrashLoopBackOff` du conteneur",
+        "Une image introuvable dans le registre",
+        "Un ResourceQuota dépassé"],
+    x: ["Juste : les finalizers (`metadata.finalizers`) bloquent la suppression définitive tant qu'ils sont présents. Si le controller responsable est absent ou en panne, l'objet reste bloqué.",
+        "Faux : un crash concerne un Pod qui tourne, pas un objet en cours de suppression.",
+        "Faux : une image introuvable donne `ImagePullBackOff`, au démarrage.",
+        "Faux : un quota bloque la création, pas la suppression."],
+    e: "Terminating qui dure : finalizer en attente, ou node injoignable. `kubectl get <objet> -o yaml` montre les finalizers restants.", p: "02-lire-les-etats-des-pods" }
+]});

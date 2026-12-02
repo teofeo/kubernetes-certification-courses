@@ -850,3 +850,175 @@ spec:
         "Faux : `min-scale: 0` autorise l'arrêt complet quand il n'y a pas de trafic, pas plus."],
     e: "Serverless sur Kubernetes : Knative, OpenFaaS, KEDA (autoscaling événementiel).", p: "03-serverless" }
 ]});
+
+/* ---------- Ajouts du 2026-12-02 : D3 et D4 ---------- */
+
+/* 3.2 Debugging */
+(window.KQB = window.KQB || []).push({ bank: "kcna-3.2", qs: [
+  { t: "sortie", cl: "sh",
+    q: "En production, les commandes apparaissent dans la base de recette. Que faut-il faire ?",
+    c: `$ kubectl exec -n cloudpizza deploy/commandes -- env | grep DB_
+DB_HOST=postgres.recette.svc.cluster.local
+DB_PORT=5432`,
+    o: ["Corriger `DB_HOST` dans la configuration de prod (dans Git), puis redémarrer les Pods, car les variables d'environnement ne sont lues qu'au démarrage",
+        "Lancer `kubectl exec … -- export DB_HOST=postgres` dans chaque Pod",
+        "Redémarrer CoreDNS, qui résout mal le nom",
+        "Ajouter une NetworkPolicy qui bloque le namespace `recette`"],
+    x: ["Juste : la configuration de prod pointe vers la base de recette. On corrige la source, puis `kubectl rollout restart` (ou le déploiement GitOps) recrée les Pods avec la bonne valeur.",
+        "Faux : un `export` dans un shell à part ne change pas l'environnement du processus déjà lancé, et disparaîtrait de toute façon au redémarrage.",
+        "Faux : le DNS fonctionne très bien : il résout le nom qu'on lui donne, et c'est ce nom qui est faux.",
+        "Faux : cela couperait l'accès sans corriger la configuration, et l'application tomberait en erreur."],
+    e: "`exec … -- env` montre la configuration réellement vue. Une variable d'environnement corrigée ne s'applique qu'aux nouveaux Pods.", p: "03-enquetes-applicatives" },
+  { t: "sortie", cl: "sh",
+    q: "Que faire avant de pouvoir utiliser ce tunnel ?",
+    c: `$ kubectl port-forward pod/commandes-7c9d4-qz8wn 8080:8080
+error: unable to forward port because pod is not running. Current status=Pending`,
+    o: ["Comprendre pourquoi le Pod est Pending (`kubectl describe pod`, events de scheduling) : port-forward exige un Pod qui tourne",
+        "Choisir un autre port local, 8080 est déjà pris",
+        "Relancer la commande avec `sudo`",
+        "Créer un Service NodePort à la place"],
+    x: ["Juste : le tunnel aboutit dans le Pod. Tant qu'il n'est pas placé et démarré, il n'y a rien à joindre. C'est un problème de troubleshooting d'abord.",
+        "Faux : un port local occupé donnerait `address already in use`.",
+        "Faux : il ne s'agit pas de droits sur le poste local.",
+        "Faux : un Service n'enverrait aucun trafic à un Pod qui ne tourne pas."],
+    e: "Debugging applicatif seulement quand le Pod tourne. Un Pod Pending relève du troubleshooting (scheduling, ressources, PVC…).", p: "01-exec-logs-port-forward" },
+  { t: "sortie", cl: "sh",
+    q: "Malik a fini son enquête et quitté le shell du conteneur de debug. Comment retirer ce conteneur du Pod ?",
+    c: `$ kubectl get pod paiement-8f4c9-k2x7d -o jsonpath='{.spec.ephemeralContainers[*].name}'
+debugger-x7k2p`,
+    o: ["On ne peut pas : il reste déclaré dans le Pod (arrêté, jamais redémarré) jusqu'à ce que le Pod soit remplacé",
+        "`kubectl debug paiement-8f4c9-k2x7d --remove debugger-x7k2p`",
+        "`kubectl edit pod` et supprimer la ligne du conteneur",
+        "`kubectl delete container debugger-x7k2p`"],
+    x: ["Juste : un conteneur éphémère ne peut pas être retiré. Son processus s'est arrêté avec le shell, et il disparaîtra avec le Pod (lors du prochain déploiement, par exemple).",
+        "Faux : cette option n'existe pas.",
+        "Faux : la liste des conteneurs éphémères ne se modifie pas après coup.",
+        "Faux : `container` n'est pas un type d'objet Kubernetes."],
+    e: "Conteneur éphémère : ajouté à un Pod vivant, jamais redémarré, impossible à retirer. Il vit et meurt avec le Pod.", p: "02-kubectl-debug-conteneurs-ephemeres" }
+]});
+
+/* 3.1 Application Delivery */
+(window.KQB = window.KQB || []).push({ bank: "kcna-3.1", qs: [
+  { t: "yaml", cf: "argocd/cloudpizza-prod.yaml",
+    q: "Git déclare 3 réplicas pour `front`. Jade lance `kubectl scale deploy front --replicas=6`. Que fait Argo CD avec cette configuration ?",
+    c: `spec:
+  source:
+    repoURL: https://git.cloudpizza.fr/plateforme/deploiements.git
+    path: environnements/prod
+  syncPolicy:
+    automated:
+      prune: true`,
+    o: ["Il signale l'application `OutOfSync`, mais ne remet pas 3 réplicas tout seul, car `selfHeal` n'est pas activé",
+        "Il remet immédiatement 3 réplicas",
+        "Il modifie Git pour y inscrire 6 réplicas",
+        "Il supprime le Deployment, à cause de `prune: true`"],
+    x: ["Juste : la synchronisation automatique se déclenche sur un changement dans Git. Sans `selfHeal: true`, une modification faite dans le cluster est seulement détectée.",
+        "Faux : il faudrait `selfHeal: true` pour corriger automatiquement la dérive.",
+        "Faux : l'agent GitOps lit Git, il n'y écrit jamais.",
+        "Faux : `prune` supprime les objets retirés de Git. Le Deployment est toujours dans Git."],
+    e: "`automated` = appliquer les changements de Git. `selfHeal` = annuler aussi les changements faits à la main. `prune` = supprimer ce qui a disparu de Git.", p: "02-gitops" },
+  { t: "sortie", cl: "sh",
+    q: "Le chart déclare `replicas: 2` dans `values.yaml`, et `values-prod.yaml` contient `replicas: 5`. Combien de réplicas aura la release ?",
+    c: `$ helm install commandes ./chart-commandes -f values-prod.yaml --set replicas=3`,
+    o: ["3 : `--set` l'emporte sur `-f`, qui l'emporte sur le `values.yaml` du chart",
+        "5 : le fichier de prod l'emporte sur tout",
+        "2 : les valeurs du chart ne peuvent pas être surchargées",
+        "Helm refuse : deux valeurs différentes pour le même champ"],
+    x: ["Juste : ordre de priorité croissant : `values.yaml` du chart, puis les fichiers `-f` (dans l'ordre), puis `--set`.",
+        "Faux : `--set` est appliqué après les fichiers `-f`.",
+        "Faux : surcharger les valeurs par défaut, c'est tout l'intérêt de `values.yaml`.",
+        "Faux : Helm fusionne les valeurs, la dernière source gagne."],
+    e: "Helm : chart `values.yaml` < `-f fichier.yaml` < `--set`. La source la plus spécifique gagne.", p: "03-helm-et-kustomize" },
+  { t: "sortie", cl: "txt",
+    q: "Ce pipeline de CI vient d'échouer à l'étape de scan. Où en est la production ?",
+    c: `✓ Tests                 12 s
+✓ Construire l'image    48 s
+✗ Scanner l'image
+  registry.cloudpizza.fr/commandes:a1b2c3 (debian 12.5)
+  Total: 1 (CRITICAL: 1)
+  │ openssl │ CVE-2026-1234 │ CRITICAL │ 3.0.11 │ 3.0.14 │
+  Error: Process completed with exit code 1.
+○ Publier               (ignoré)`,
+    o: ["Inchangée : l'image n'a pas été publiée, donc rien ne peut la déployer. La production garde la version précédente",
+        "La nouvelle version est déployée, avec un avertissement",
+        "La production est arrêtée jusqu'à la correction de la faille",
+        "L'image est publiée, mais marquée « vulnérable » dans le registre"],
+    x: ["Juste : `--exit-code 1` fait échouer l'étape, la chaîne s'arrête et la publication est ignorée. Il faut mettre à jour openssl (3.0.14) et relancer.",
+        "Faux : le pipeline s'est arrêté avant la publication.",
+        "Faux : un échec de CI n'a aucun effet sur ce qui tourne déjà.",
+        "Faux : l'étape « Publier » n'a pas été exécutée."],
+    e: "Un pipeline s'arrête à la première étape en échec. Un scan bloquant empêche une image vulnérable d'atteindre le registre.", p: "01-ci-cd" }
+]});
+
+/* 4.1 Observability */
+(window.KQB = window.KQB || []).push({ bank: "kcna-4.1", qs: [
+  { t: "yaml",
+    q: "Le taux d'erreurs de `commandes` monte à 8 % pendant 4 minutes, puis redescend à 1 %. Que fait cette règle ?",
+    c: `- alert: CommandesTropDErreurs
+  expr: |
+    sum(rate(http_requests_total{service="commandes",code=~"5.."}[5m]))
+      / sum(rate(http_requests_total{service="commandes"}[5m])) > 0.05
+  for: 10m`,
+    o: ["Rien n'est envoyé : la condition doit rester vraie pendant 10 minutes d'affilée avant que l'alerte se déclenche",
+        "Une alerte est envoyée dès que le taux dépasse 5 %",
+        "Une alerte est envoyée 10 minutes après le pic, même s'il est terminé",
+        "Prometheus redémarre `commandes`"],
+    x: ["Juste : pendant les 4 minutes, l'alerte est en attente (`pending`), puis elle redevient inactive. Le `for` évite les alertes sur des pics passagers.",
+        "Faux : sans `for`, ce serait le cas. Ici, il faut 10 minutes continues.",
+        "Faux : si la condition redevient fausse, le compteur repart de zéro.",
+        "Faux : Prometheus mesure et alerte, il n'agit pas sur les applications."],
+    e: "`expr` = la condition, `for` = la durée pendant laquelle elle doit rester vraie. Alertmanager envoie ensuite la notification.", p: "02-prometheus-grafana" },
+  { t: "sortie", cl: "txt",
+    q: "À quoi sert le champ `trace_id` de cette ligne de log ?",
+    c: `{"ts":"2026-12-02T12:41:07Z","level":"error","service":"paiement",
+ "msg":"autorisation refusée","commande":"C-4812","trace_id":"4bf92f3577b34da6"}`,
+    o: ["À retrouver la trace complète de cette requête (par exemple dans Jaeger), avec tous les services traversés et leurs durées",
+        "À identifier le Pod qui a écrit le log",
+        "À chiffrer la ligne de log",
+        "À compter le nombre d'erreurs dans Prometheus"],
+    x: ["Juste : le `trace_id` relie le log à la trace. On passe ainsi du symptôme (le log) au parcours complet de la requête.",
+        "Faux : le Pod est ajouté par l'agent de collecte (métadonnées Kubernetes), pas par le `trace_id`.",
+        "Faux : c'est un identifiant, pas une clé de chiffrement.",
+        "Faux : un identifiant unique ne doit jamais devenir un label Prometheus (explosion de la cardinalité)."],
+    e: "Logs structurés + `trace_id` = corrélation entre logs et traces. C'est ce qui rend les trois signaux complémentaires.", p: "01-logs-metriques-traces" }
+]});
+
+/* 4.2 Ecosystem & principles */
+(window.KQB = window.KQB || []).push({ bank: "kcna-4.2", qs: [
+  { t: "yaml",
+    q: "Après réception de SIGTERM, l'application `commandes` peut mettre jusqu'à 45 secondes pour terminer les commandes en cours. Que se passe-t-il à chaque déploiement ?",
+    c: `spec:
+  terminationGracePeriodSeconds: 30
+  containers:
+  - name: api
+    image: registry.cloudpizza.fr/commandes:a1b2c3`,
+    o: ["Après 30 s, Kubernetes envoie SIGKILL : les commandes encore en cours sont perdues. Il faut augmenter le délai (par exemple à 60 s)",
+        "Kubernetes attend la fin des commandes, quelle que soit la durée",
+        "Le Pod est arrêté immédiatement, sans SIGTERM",
+        "Le déploiement est bloqué tant que les commandes ne sont pas terminées"],
+    x: ["Juste : SIGTERM, puis attente de `terminationGracePeriodSeconds`, puis SIGKILL. Le délai doit couvrir l'arrêt propre de l'application.",
+        "Faux : le délai est plafonné par `terminationGracePeriodSeconds`.",
+        "Faux : SIGTERM est toujours envoyé en premier.",
+        "Faux : le rolling update continue. Les anciens Pods sont simplement tués à la fin du délai."],
+    e: "Arrêt propre (12-factor, « jetable ») : l'application gère SIGTERM, et le délai de grâce doit lui laisser le temps de finir.", p: "02-12-factor-et-resilience" }
+]});
+
+/* 4.3 Community & collaboration */
+(window.KQB = window.KQB || []).push({ bank: "kcna-4.3", qs: [
+  { t: "sortie", cl: "txt",
+    q: "Inès a proposé une correction de la documentation en français. Pourquoi sa pull request n'est-elle pas encore fusionnée ?",
+    c: `PR #48412 · kubernetes/website
+Labels : language/fr · lgtm · cncf-cla: yes
+k8s-ci-robot : This PR is NOT APPROVED
+  Needs approval from an approver in each of these files:
+  - content/fr/OWNERS`,
+    o: ["Il manque le `/approve` d'un approver déclaré dans le fichier OWNERS concerné",
+        "Il manque la signature du CLA de la CNCF",
+        "Il faut d'abord un KEP pour toute modification",
+        "Seuls les membres du TOC peuvent fusionner une PR"],
+    x: ["Juste : un reviewer a donné `/lgtm`, mais la fusion attend l'approbation d'un approver listé dans OWNERS. Le robot fusionne ensuite automatiquement.",
+        "Faux : le label `cncf-cla: yes` montre que le CLA est signé.",
+        "Faux : les KEP concernent les évolutions importantes de Kubernetes, pas une correction de documentation.",
+        "Faux : le TOC de la CNCF ne fusionne pas les PR. Ce sont les approvers déclarés dans les fichiers OWNERS."],
+    e: "Dans le projet Kubernetes : `/lgtm` (relecture) + `/approve` (approver dans OWNERS) → fusion automatique par le robot.", p: "02-sigs-keps-releases" }
+]});

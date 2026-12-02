@@ -295,3 +295,21 @@
         "Faux : une NetworkPolicy ne modifie pas les labels."],
     e: "Bloquer toute la sortie bloque aussi les requêtes DNS. Il faut autoriser explicitement l'egress vers CoreDNS sur le port 53 (UDP et TCP).", p: "05-networkpolicy" }
 ]});
+
+/* ---------- Ajouts du 2026-12-02 ---------- */
+(window.KQB = window.KQB || []).push({ bank: "kcna-2.2", qs: [
+  { q: "Le chiffrement des disques des serveurs et la sécurité du réseau du datacenter relèvent de quelle couche des 4C ?",
+    o: ["Cloud", "Cluster", "Container", "Code"],
+    x: ["Juste : la couche Cloud (ou datacenter) est l'infrastructure sur laquelle tout repose.",
+        "Faux : la couche Cluster concerne Kubernetes lui-même (API server, RBAC, NetworkPolicies).",
+        "Faux : la couche Container concerne les images et l'exécution des conteneurs.",
+        "Faux : la couche Code concerne l'application (dépendances, TLS, entrées utilisateur)."],
+    e: "4C, de l'extérieur vers l'intérieur : Cloud → Cluster → Container → Code. Chaque couche dépend de la sécurité de celle qui l'entoure.", p: "01-les-4c" },
+  { q: "Scanner les images, utiliser une image minimale, ne pas exécuter le processus en root : quelle couche des 4C ces pratiques protègent-elles ?",
+    o: ["Container", "Cloud", "Cluster", "Code"],
+    x: ["Juste : ce sont des pratiques sur le contenu de l'image et sur son exécution.",
+        "Faux : la couche Cloud concerne l'infrastructure (machines, réseau, comptes du fournisseur).",
+        "Faux : la couche Cluster concerne les composants et les objets Kubernetes (RBAC, admission, NetworkPolicies).",
+        "Faux : la couche Code concerne le code applicatif lui-même."],
+    e: "Container : images fiables, scannées et minimales, exécution sans privilèges.", p: "01-les-4c" }
+]});
