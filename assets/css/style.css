@@ -570,3 +570,7 @@ pre.sim-ctx { font-size: 13.5px; margin: 8px 0 12px; }
 .sim-verif label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
 .sim-verif input { margin-top: 5px; width: 17px; height: 17px; flex-shrink: 0; accent-color: var(--ok); }
 .sim-cols > div { min-width: 0; }
+
+/* Choix de la langue des questions (quiz.js) */
+.lang-switch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+.lang-switch span { color: var(--muted); font-size: 14px; }
