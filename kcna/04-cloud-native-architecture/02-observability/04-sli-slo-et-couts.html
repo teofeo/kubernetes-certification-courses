@@ -55,7 +55,7 @@
 <h2>Maîtriser les coûts : le FinOps</h2>
 <p>Le <strong>FinOps</strong> rapproche finance et technique pour que chaque équipe <strong>voie</strong>, <strong>comprenne</strong> et <strong>optimise</strong> ses coûts cloud. Dans Kubernetes :</p>
 <ul>
-<li><strong>Attribuer les coûts</strong> : grâce aux <strong>namespaces</strong> et aux <strong>labels</strong> (<code>equipe</code>, <code>service</code>), des outils comme <strong>OpenCost</strong> (projet CNCF) ou Kubecost répartissent la facture par équipe ou par application (<em>showback</em> ou <em>chargeback</em>).</li>
+<li><strong>Attribuer les coûts</strong> : grâce aux <strong>namespaces</strong> et aux <strong>labels</strong> (<code>equipe</code>, <code>service</code>), des outils comme <strong>OpenCost</strong> (projet CNCF) ou Kubecost répartissent la facture par équipe ou par application. Avec le <em>showback</em>, on montre à chaque équipe ce qu'elle coûte ; avec le <em>chargeback</em>, on le lui facture réellement sur son budget.</li>
 <li><strong>Bien dimensionner</strong> (<em>rightsizing</em>) : des requests trop hautes réservent des ressources payées mais inutilisées. Le VPA peut recommander de meilleures valeurs.</li>
 <li><strong>S'adapter à la charge</strong> : HPA, Cluster Autoscaler, mise à zéro (KEDA, serverless) la nuit.</li>
 <li><strong>Choisir les bonnes machines</strong> : instances <em>spot</em> ou préemptibles (bien moins chères, mais pouvant être reprises) pour les charges tolérantes, et réservations pour le socle stable.</li>

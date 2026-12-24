@@ -384,5 +384,6 @@
         "Faux : le HPA agit justement en modifiant le nombre de réplicas de sa cible.",
         "Faux : le HPA ne touche qu'à sa cible, pas aux objets d'Argo CD.",
         "Faux : Argo CD ne désactive rien, il applique Git."],
-    e: "Avec un HPA, le nombre de réplicas devient un état géré dynamiquement : il ne doit plus être fixé dans Git.", p: "05-autoscaling-hpa-vpa-ca" }
+    e: "Avec un HPA, le nombre de réplicas devient un état géré dynamiquement : il ne doit plus être fixé dans Git.", p: "05-autoscaling-hpa-vpa-ca" },
+  {"q":"Depuis Kubernetes 1.35, comment augmenter la request CPU d'un Pod qui tourne sans le recréer ?","o":["Avec le redimensionnement sur place, via la sous-ressource `resize` du Pod","C'est impossible : il faut toujours supprimer et recréer le Pod","En modifiant le ResourceQuota du namespace","En ajoutant une toleration au Pod"],"x":["Juste : l'in-place Pod resize, stable depuis 1.35, modifie le CPU et la mémoire d'un conteneur en cours d'exécution.","Faux : c'était vrai avant l'in-place resize, ce n'est plus le cas.","Faux : un ResourceQuota plafonne le total d'un namespace, il ne change pas les requests d'un Pod.","Faux : une toleration concerne les taints et le placement, pas les ressources."],"e":"In-place Pod resize : `kubectl patch pod … --subresource resize`. Le champ `resizePolicy` dit si le conteneur doit redémarrer.","p":"02-requests-limits"}
 ]});

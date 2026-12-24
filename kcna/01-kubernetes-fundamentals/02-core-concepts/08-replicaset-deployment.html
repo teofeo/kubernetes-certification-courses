@@ -96,6 +96,13 @@ $ kubectl scale deployment/commandes --replicas=5 # changer le nombre de copies
 <li><strong>Recreate</strong> : on arrête tous les anciens Pods, puis on démarre les nouveaux. Il y a une coupure, mais jamais deux versions en même temps (utile si elles sont incompatibles).</li>
 </ul>
 
+<h2>Qui appartient à qui : les ownerReferences</h2>
+<p>Chaque ReplicaSet porte dans ses <code>metadata</code> une <strong><code>ownerReference</code></strong> qui désigne son Deployment, et chaque Pod une référence vers son ReplicaSet. C'est grâce à ces liens que le <strong>garbage collector</strong> de Kubernetes nettoie derrière nous : supprimer le Deployment supprime ses ReplicaSets, qui suppriment leurs Pods. C'est la <strong>suppression en cascade</strong>, le comportement par défaut. Avec <code>kubectl delete … --cascade=orphan</code>, on supprime seulement le propriétaire et ses enfants restent, devenus « orphelins ».</p>
+<pre><code class="sh">
+$ kubectl get pod commandes-7d9f8-x2k4q -o jsonpath='{.metadata.ownerReferences[0].kind}/{.metadata.ownerReferences[0].name}'
+ReplicaSet/commandes-7d9f8
+</code></pre>
+
 <div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
 <ul>
 <li><strong>Le Deployment ne gère pas les Pods directement</strong> : il gère des ReplicaSets, qui gèrent les Pods.</li>
@@ -111,6 +118,7 @@ $ kubectl scale deployment/commandes --replicas=5 # changer le nombre de copies
 <li><strong>RollingUpdate</strong> (défaut, <code>maxSurge</code> / <code>maxUnavailable</code>) ou <strong>Recreate</strong>.</li>
 <li><code>kubectl rollout status / history / undo</code> pour suivre et revenir en arrière.</li>
 <li>Idéal pour les applications <strong>sans état</strong> (<em>stateless</em>).</li>
+<li><strong>ownerReferences</strong> : chaque objet connaît son propriétaire, et le garbage collector supprime en cascade.</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>

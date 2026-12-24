@@ -55,6 +55,9 @@
 <tr><td><strong>Cilium</strong></td><td>Basé sur <strong>eBPF</strong> (du code exécuté dans le noyau). Peut remplacer kube-proxy, offre de l'observabilité réseau. Projet gradué de la CNCF.</td></tr>
 </table></div>
 
+<h2>IPv4, IPv6 ou les deux : le dual-stack</h2>
+<p>Un cluster peut fonctionner en IPv4, en IPv6, ou en <strong>dual-stack</strong> : chaque Pod et chaque Service reçoit alors une adresse IPv4 <em>et</em> une adresse IPv6. Le dual-stack est stable depuis Kubernetes 1.23, mais il faut que le plugin CNI le prenne en charge et que les plages d'adresses des deux familles soient configurées. Pour un Service, le champ <code>ipFamilyPolicy</code> choisit le comportement : <code>SingleStack</code> (par défaut), <code>PreferDualStack</code> ou <code>RequireDualStack</code>.</p>
+
 <h2>🔍 L'exemple concret</h2>
 <pre><code class="sh">
 $ kubectl get pods -o wide
@@ -80,6 +83,7 @@ ok                    # le Pod de w1 joint directement celui de w2, par son IP
 <li>Une IP unique par Pod. Tous les Pods se joignent <strong>sans NAT</strong>, sur tous les nodes.</li>
 <li>Le <strong>CNI</strong> implémente ce modèle : il attribue les IP et relie les nodes.</li>
 <li>Exemples : Flannel, Calico, <strong>Cilium</strong> (eBPF).</li>
+<li><strong>Dual-stack</strong> : une IPv4 et une IPv6 par Pod et par Service, si le CNI le permet (<code>ipFamilyPolicy</code>).</li>
 <li>Les IP des Pods sont éphémères : il faut un mécanisme stable, le <strong>Service</strong>.</li>
 </ul></div>
 

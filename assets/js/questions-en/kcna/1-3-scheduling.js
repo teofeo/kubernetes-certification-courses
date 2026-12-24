@@ -385,5 +385,6 @@
         "Wrong: the HPA works precisely by changing its target's replica count.",
         "Wrong: the HPA only touches its target, not Argo CD's objects.",
         "Wrong: Argo CD disables nothing; it applies Git."],
-    e: "With an HPA, the replica count becomes dynamically managed state: it must no longer be fixed in Git." }
+    e: "With an HPA, the replica count becomes dynamically managed state: it must no longer be fixed in Git." },
+  {"q":"Since Kubernetes 1.35, how can you raise the CPU request of a running Pod without recreating it?","o":["With in-place resize, through the Pod's `resize` subresource","You can't: the Pod must always be deleted and recreated","By editing the namespace's ResourceQuota","By adding a toleration to the Pod"],"x":["Correct: in-place Pod resize, stable since 1.35, changes the CPU and memory of a running container.","Wrong: that was true before in-place resize, it no longer is.","Wrong: a ResourceQuota caps a namespace's total; it does not change a Pod's requests.","Wrong: a toleration is about taints and placement, not resources."],"e":"In-place Pod resize: `kubectl patch pod … --subresource resize`. The `resizePolicy` field says whether the container must restart."}
 ]});

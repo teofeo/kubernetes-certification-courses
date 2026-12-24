@@ -75,6 +75,16 @@ jobs:
 <li>Scan d'images : <strong>Trivy</strong>, Grype… Signature : <strong>cosign</strong> (Sigstore).</li>
 </ul>
 
+<h2>Sécuriser la chaîne d'approvisionnement logicielle</h2>
+<p>Une image contient le code de l'équipe, mais aussi des dizaines de bibliothèques et une image de base écrites par d'autres. La <strong>chaîne d'approvisionnement logicielle</strong> (<em>software supply chain</em>) désigne tout ce chemin, des dépendances jusqu'au cluster. Si un maillon est compromis (une dépendance piégée, une CI piratée), l'attaquant arrive en production sans toucher au cluster. La CI est l'endroit où l'on pose les garde-fous :</p>
+<ul>
+<li><strong>SBOM</strong> (<em>Software Bill of Materials</em>) : la liste des ingrédients d'une image (paquets, bibliothèques, versions). Quand une nouvelle faille est publiée, on sait en quelques secondes quelles images sont touchées. Formats standards : <strong>SPDX</strong> et <strong>CycloneDX</strong>. Outils : Syft, Trivy.</li>
+<li><strong>Signature</strong> : la CI signe l'image (cosign), et le cluster refuse les images non signées, grâce à une règle d'admission (Kyverno, par exemple). On prouve ainsi que l'image vient bien de notre pipeline.</li>
+<li><strong>Provenance et attestations</strong> : des métadonnées signées qui disent <em>comment</em> l'artefact a été construit (quel commit, quel pipeline). <strong>in-toto</strong> (projet gradué de la CNCF) définit ce format. <strong>SLSA</strong> propose des niveaux de maturité pour la chaîne de build.</li>
+<li><strong>Épingler les versions</strong> : images par <em>digest</em>, dépendances verrouillées, images de base minimales (distroless).</li>
+</ul>
+<p>Kubernetes applique ces pratiques à lui-même : ses binaires et images de release sont signés avec cosign et accompagnés d'un SBOM.</p>
+
 <h2>Et l'infrastructure ? L'Infrastructure as Code</h2>
 <p>Le cluster, le réseau, les bases managées et les comptes cloud se décrivent eux aussi dans des fichiers versionnés : c'est l'<strong>Infrastructure as Code</strong> (IaC). Mêmes bénéfices que pour l'application : revue en pull request, historique, environnements reproductibles, plus de clics manuels dans une console.</p>
 <ul>
@@ -98,6 +108,7 @@ jobs:
 <li>Un <strong>artefact immuable</strong> construit une fois, promu d'environnement en environnement.</li>
 <li>Bénéfices : livraisons fréquentes, petites, fiables, et retour rapide en cas d'erreur.</li>
 <li><strong>Infrastructure as Code</strong> : l'infrastructure aussi est déclarée et versionnée (Terraform/OpenTofu, Crossplane, Cluster API).</li>
+<li><strong>Supply chain</strong> : SBOM (SPDX, CycloneDX), signature (cosign), provenance (in-toto, SLSA), vérifiées avant d'entrer dans le cluster.</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>

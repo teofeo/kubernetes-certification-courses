@@ -46,6 +46,10 @@
 <li><strong>CloudEvents</strong> (projet gradué de la CNCF) standardise le <strong>format des événements</strong>, pour qu'ils circulent entre plateformes.</li>
 </ul>
 
+<h2>Et WebAssembly ?</h2>
+<p><strong>WebAssembly</strong> (<em>Wasm</em>) est un format binaire portable, né dans les navigateurs, qui s'exécute aussi côté serveur grâce à l'interface système <strong>WASI</strong>. Un module Wasm est bien plus petit qu'une image de conteneur, démarre en quelques millisecondes et tourne dans un bac à sable isolé. C'est un bon candidat pour les fonctions serverless (le <em>cold start</em> devient négligeable) et pour l'edge.</p>
+<p>Wasm ne remplace pas les conteneurs : il <strong>s'ajoute</strong> à eux. Sur Kubernetes, containerd peut lancer des modules Wasm à la place de conteneurs classiques grâce à des <em>shims</em> (projet runwasi) ; on choisit ce runtime pour un Pod avec une <strong>RuntimeClass</strong>. Projets de l'écosystème : WasmEdge, wasmCloud, SpinKube.</p>
+
 <h2>🔍 L'exemple concret : un service Knative</h2>
 <pre><code class="yaml">
 apiVersion: serving.knative.dev/v1
@@ -85,6 +89,7 @@ spec:
 <li>FaaS (fonctions) et BaaS (services gérés).</li>
 <li>Limites : cold start, durée limitée, risque de dépendance au fournisseur.</li>
 <li>Sur Kubernetes : <strong>Knative</strong>, <strong>KEDA</strong>. Format des événements : <strong>CloudEvents</strong>.</li>
+<li><strong>WebAssembly</strong> : modules légers, démarrage en millisecondes, isolés. Un complément des conteneurs, lancé via containerd et une RuntimeClass.</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>

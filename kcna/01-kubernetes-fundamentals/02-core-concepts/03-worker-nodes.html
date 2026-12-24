@@ -60,6 +60,15 @@
 <li>Ce n'est pas un Pod : c'est un service du système (souvent géré par <code>systemd</code>).</li>
 </ul>
 
+<h2>Les modes de kube-proxy</h2>
+<p>kube-proxy traduit les Services en règles du noyau Linux. Il a plusieurs <strong>modes</strong> :</p>
+<ul>
+<li><strong>iptables</strong> : le mode historique, toujours le mode par défaut sous Linux. Avec des milliers de Services, les règles deviennent longues à parcourir et à mettre à jour.</li>
+<li><strong>IPVS</strong> : l'équilibreur de charge du noyau, plus rapide à grande échelle, mais moins maintenu aujourd'hui.</li>
+<li><strong>nftables</strong> : le successeur d'iptables dans le noyau, stable depuis Kubernetes 1.33. Il passe mieux à l'échelle et est conseillé pour les nouveaux clusters dont le noyau est récent.</li>
+</ul>
+<p>Le mode « userspace », où kube-proxy relayait lui-même le trafic, a été supprimé. Et un CNI à base d'eBPF comme Cilium peut se passer complètement de kube-proxy.</p>
+
 <h2>🔍 L'exemple concret</h2>
 <pre><code class="sh">
 $ kubectl get nodes -o wide
@@ -84,7 +93,7 @@ w2      Ready    &lt;none&gt;          v1.34.1   10.0.0.12     cri-o://1.34.0
 <ul>
 <li>Sur chaque node : <strong>kubelet</strong>, <strong>container runtime</strong>, <strong>kube-proxy</strong>, et un plugin <strong>CNI</strong> pour le réseau.</li>
 <li>Le kubelet : agent du node, lance les Pods via CRI, exécute les sondes, remonte les états.</li>
-<li>kube-proxy : programme les règles réseau des Services.</li>
+<li>kube-proxy : programme les règles réseau des Services, en mode <strong>iptables</strong> (défaut), <strong>IPVS</strong> ou <strong>nftables</strong>.</li>
 <li>Un node qui ne répond plus passe <code>NotReady</code>, et ses Pods sont recréés ailleurs.</li>
 </ul></div>
 

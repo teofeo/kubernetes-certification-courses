@@ -75,6 +75,14 @@ spec:
 <tr><td><strong>Guaranteed</strong></td><td>Request = limit pour le CPU et la mémoire, dans tous les conteneurs</td><td>En dernier</td></tr>
 </table></div>
 
+<h2>Modifier les ressources sans redémarrer</h2>
+<p>Longtemps, les requests et limits d'un Pod étaient figées : pour les changer, il fallait recréer le Pod. Le <strong>redimensionnement sur place</strong> (<em>in-place Pod resize</em>, stable depuis Kubernetes 1.35) permet de modifier le CPU et la mémoire d'un conteneur qui tourne, via la sous-ressource <code>resize</code> du Pod. Le champ <code>resizePolicy</code> de chaque conteneur indique si le changement s'applique à chaud (<code>NotRequired</code>, le défaut) ou demande un redémarrage du conteneur (<code>RestartContainer</code>). Le VPA peut s'en servir pour ajuster un Pod sans le recréer.</p>
+<pre><code class="sh">
+$ kubectl patch pod commandes-7d… --subresource resize \
+    -p '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"500m"}}}]}}'
+</code></pre>
+<p>Dans un Deployment, on continue de modifier le <code>template</code> : c'est le Pod isolé que l'on redimensionne sur place.</p>
+
 <div class="box pitfalls"><span class="box-title">⚠️ Les pièges</span>
 <ul>
 <li><strong>Requests → scheduler. Limits → kubelet/noyau.</strong> L'inversion est un grand classique.</li>
@@ -91,6 +99,7 @@ spec:
 <li>Dépassement : CPU → <strong>throttling</strong>, mémoire → <strong>OOMKilled</strong>.</li>
 <li>Classes de QoS : <strong>Guaranteed</strong> &gt; <strong>Burstable</strong> &gt; <strong>BestEffort</strong> (expulsé en premier).</li>
 <li>Unités : <code>m</code> pour le CPU, <code>Mi</code>/<code>Gi</code> pour la mémoire.</li>
+<li><strong>In-place resize</strong> : changer le CPU et la mémoire d'un Pod qui tourne, sans le recréer (<code>--subresource resize</code>).</li>
 </ul></div>
 
 <div class="box emboite"><span class="box-title">🔗 Ça s'emboîte avec…</span>
